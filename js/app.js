@@ -1,5 +1,5 @@
 import { THEMES, randomTheme, themeProfile } from './themes.js';
-import { searchSongs, enrichSong, findCover, coverFor, player, STORES } from './music.js';
+import { searchSongs, enrichSong, findCover, coverFor, findHook, whoosh, player, STORES } from './music.js';
 import { judge, LANG_NAMES } from './judge.js';
 import { hostRoom, joinRoom, cleanCode } from './net.js';
 import { CHANGELOG, WELCOME } from './changelog.js';
@@ -50,17 +50,22 @@ const S = {
 const H = { picks: new Map(), seen: new Map(), timer: null, beat: null };
 // Spiel überlebt ein Neuladen der Seite (z. B. wenn iOS den Tab im Hintergrund verwirft)
 const SKEY = KEY + '.session';
+// Zusätzlich im localStorage (mit Spieler-ID): iOS löscht beim Verwerfen einer Home-Bildschirm-App
+// den sessionStorage. So landet man nach dem Zurückwechseln trotzdem wieder im selben Spiel.
+const LKEY = KEY + '.last';
 const persist = () => {
   try {
-    if (!S.role) return sessionStorage.removeItem(SKEY);
-    sessionStorage.setItem(SKEY, JSON.stringify(S.role === 'host'
-      ? { role: 'host', game: S.game, picks: [...H.picks], at: Date.now() }
-      : { role: 'guest', code: S.game?.code || S.joinCode, myPick: S.myPick, round: S.game?.round, at: Date.now() }));
+    if (!S.role) { sessionStorage.removeItem(SKEY); const l = JSON.parse(localStorage.getItem(LKEY) || 'null'); if (l?.id === cfg.id) localStorage.removeItem(LKEY); return; }
+    const data = JSON.stringify(S.role === 'host'
+      ? { role: 'host', game: S.game, picks: [...H.picks], at: Date.now(), id: cfg.id }
+      : { role: 'guest', code: S.game?.code || S.joinCode, myPick: S.myPick, round: S.game?.round, at: Date.now(), id: cfg.id });
+    sessionStorage.setItem(SKEY, data);
+    localStorage.setItem(LKEY, data);
   } catch {}
 };
 const SLOT_STOPS = [1700, 2400, 3100]; // wann die drei Walzen der Themen-Maschine stehen bleiben (ms)
 const LISTEN_MS = 10000;   // so lange läuft jeder Song in der Hörrunde
-const OFFLINE_AFTER = 30000; // so lange ohne Lebenszeichen gilt ein Spieler als offline
+const OFFLINE_AFTER = 45000; // so lange ohne Lebenszeichen gilt ein Spieler als offline
 const PING_EVERY = 8000;
 
 /* ================= Host-Logik ================= */
@@ -90,10 +95,11 @@ function hostMessage(msg) {
   if (!id || id === cfg.id) return;
   let p = g.players.find(x => x.id === id);
   if (msg.t === 'bye') {
+    // msg.will = Verbindung nur abgerissen (z. B. App gewechselt) → nicht rauswerfen, Spieler kommt meist gleich wieder
+    if (!p || msg.will) return;
     H.seen.delete(id);
-    if (!p) return;
-    if (g.phase === 'lobby' && !msg.will) g.players = g.players.filter(x => x.id !== id);
-    else p.online = false;
+    if (g.phase === 'lobby') g.players = g.players.filter(x => x.id !== id);
+    else { p.online = false; p.left = true; }
     sync();
     hostCheckAllPicked();
     return;
@@ -117,7 +123,7 @@ function hostMessage(msg) {
     return;
   }
   if (!p) return;
-  if (!p.online) { p.online = true; sync(); }
+  if (!p.online || p.left) { p.online = true; p.left = false; sync(); }
   if (msg.t === 'pick') hostSetPick(id, msg.song);
   if (msg.t === 'unpick') hostSetPick(id, null);
 }
@@ -156,7 +162,11 @@ function hostSetPick(pid, song) {
   if (!p) return;
   song = song ? cleanSong(song) : null;
   const before = H.picks.get(pid)?.id;
-  if (song) H.picks.set(pid, song); else H.picks.delete(pid);
+  if (song) {
+    H.picks.set(pid, song);
+    // Beste Stelle (Refrain) schon jetzt im Hintergrund suchen
+    findHook(song.preview, LISTEN_MS / 1000).then(v => { song.hook = v; });
+  } else H.picks.delete(pid);
   if (p.picked === !!song && before === song?.id) return; // doppelt angekommen
   p.picked = !!song;
   if (!hostCheckAllPicked()) sync();
@@ -165,7 +175,8 @@ function hostSetPick(pid, song) {
 function hostCheckAllPicked() {
   const g = S.game;
   if (g?.phase !== 'pick') return false;
-  const active = g.players.filter(x => x.online);
+  // Wer nur kurz weg ist (App gewechselt), zählt weiter mit: gewartet wird, bis alle gewählt haben oder die Zeit um ist
+  const active = g.players.filter(x => !x.left);
   if (active.length && active.every(x => x.picked)) { hostJudge(); return true; }
   return false;
 }
@@ -226,10 +237,16 @@ function judgePicks() {
 }
 
 // Zeit um oder alle fertig: erst die Hörrunde (jeder Song 10 s), dabei bewertet die Jury schon im Hintergrund
-function hostJudge() {
+async function hostJudge() {
   const g = S.game;
-  if (g.phase !== 'pick') return;
+  if (g.phase !== 'pick' || H.closing) return;
   clearTimeout(H.timer);
+  // kurz auf die Refrain-Suche warten (max. 2,5 s)
+  H.closing = true;
+  const songs = [...H.picks.values()];
+  await Promise.race([Promise.all(songs.map(s => findHook(s.preview, LISTEN_MS / 1000).then(v => { s.hook = v; }))), new Promise(r => setTimeout(r, 2500))]);
+  H.closing = false;
+  if (S.game !== g || g.phase !== 'pick') return;
   const { picks, verdict } = judgePicks();
   H.verdict = verdict;
   if (!picks.length) return hostVerdict();
@@ -725,7 +742,8 @@ function themeHeader(g) {
 
 function doneBar(g) {
   const n = g.players.filter(p => p.picked).length;
-  return `<span>${g.players.filter(p => p.online).map(p => `<i class="${p.picked ? 'on' : ''}">${esc(p.avatar)}</i>`).join('')}</span><small>${n}/${g.players.filter(p => p.online).length} fertig</small>`;
+  const act = g.players.filter(p => !p.left);
+  return `<span>${act.map(p => `<i class="${p.picked ? 'on' : ''}">${esc(p.avatar)}</i>`).join('')}</span><small>${n}/${act.length} fertig</small>`;
 }
 
 function resultsHtml() {
@@ -761,8 +779,28 @@ function resultCard(r, g, i, shown) {
     <div class="song">${cover(r.song, 'lg')}<div class="meta"><b>${esc(r.song.title)}</b><span>${esc(r.song.artist)}${r.song.year ? ' · ' + r.song.year : ''}</span></div>${playBtn(r.song)}</div>
     <div class="score"><div class="sbar"><i style="--w:${r.score}%"></i></div><strong>${r.score}</strong></div>
     <p class="comment">„${esc(r.comment)}“</p>
-    ${r.win && r.why && g.revealIdx >= g.results.length ? `<div class="why"><p class="lbl">🏆 Warum dieser Song gewinnt</p><p>${esc(r.why)}</p>${marginText(r, g)}</div>` : ''}
+    ${r.win && g.revealIdx >= g.results.length ? whyBox(r, g) : ''}
     ${r.song.url ? `<a class="am" href="${esc(r.song.url)}" target="_blank" rel="noopener">${/apple\.com/.test(r.song.url) ? 'In Apple Music öffnen' : 'Ganzen Song anhören'} ↗</a>` : ''}
+  </div>`;
+}
+
+// Genaue Sieger-Begründung: Text, Vorsprung, Punkte-Tabelle (Sieger vs. Zweiter), warum die anderen verloren haben
+function whyBox(r, g) {
+  const name = id => esc(g.players.find(x => x.id === id)?.name || '?');
+  const second = g.results.filter(x => !x.win).sort((a, b) => b.score - a.score)[0];
+  const table = r.parts?.length ? `
+    <table class="parts"><thead><tr><th></th><th>${name(r.playerId)}</th>${second?.parts ? `<th>${name(second.playerId)}</th>` : ''}</tr></thead><tbody>
+    ${r.parts.map(([label, v, max], i) => {
+      const o = second?.parts?.[i]?.[1];
+      return `<tr><td>${esc(label)}</td><td class="${o != null && v > o ? 'up' : ''}"><i style="--w:${Math.round(v / max * 100)}%"></i><b>${v}</b><small>/${max}</small></td>${o != null ? `<td class="${o > v ? 'up' : ''}"><i style="--w:${Math.round(o / max * 100)}%"></i><b>${o}</b><small>/${max}</small></td>` : ''}</tr>`;
+    }).join('')}</tbody></table>` : '';
+  const losers = g.results.filter(x => !x.win && x.lost).sort((a, b) => b.score - a.score);
+  return `<div class="why">
+    <p class="lbl">🏆 Warum dieser Song gewinnt</p>
+    ${r.why ? `<p>${esc(r.why)}</p>` : ''}
+    ${marginText(r, g)}
+    ${table}
+    ${losers.length ? `<p class="lbl lost-h">Warum die anderen verloren haben</p><ul class="lost">${losers.map(x => `<li><b>${name(x.playerId)}</b> · „${esc(x.song.title)}“ (${x.score}): ${esc(x.lost)}</li>`).join('')}</ul>` : ''}
   </div>`;
 }
 
@@ -843,18 +881,23 @@ function render() {
     }
     html = ({ lobby: vLobby, theme: vTheme, pick: vPick, listen: vListen, judging: vJudging, reveal: vReveal, final: vFinal })[g.phase]();
     if (g.phase === 'listen' && S.lastListened !== key) {
+      // Übergang: alter Song wird leiser, Whoosh, dann der nächste Song ab seiner besten Stelle
+      const first = !S.lastListened || !S.lastListened.startsWith('listen' + g.round + ':');
       S.lastListened = key;
       const it = g.listen.list[g.listen.idx];
-      if (it?.song.preview && !cfg.mute) setTimeout(() => player.start(it.song), 150); else player.stop();
+      player.fadeOut(first ? 200 : 450);
+      if (!cfg.mute) setTimeout(whoosh, first ? 0 : 150);
+      if (it?.song.preview && !cfg.mute) setTimeout(() => player.start(it.song), first ? 450 : 700);
     }
     // Aufdecken: Hörprobe des neuen Songs automatisch abspielen
     if (g.phase === 'reveal' && g.revealIdx > 0 && S.lastRevealed !== g.round + ':' + g.revealIdx) {
       S.lastRevealed = g.round + ':' + g.revealIdx;
       const r = g.results[g.revealIdx - 1];
-      if (r?.song.preview) setTimeout(() => player.play(r.song), 300);
+      if (r?.song.preview) setTimeout(() => player.start(r.song), 300);
       buzz(r?.win ? [30, 60, 30] : 15);
     }
-    if (!['reveal', 'pick', 'listen'].includes(g.phase)) player.stop();
+    if (g.phase === 'judging' && player.current) player.fadeOut(800);
+    else if (!['reveal', 'pick', 'listen', 'judging'].includes(g.phase)) player.stop();
   }
   const scroll = key === lastKey ? window.scrollY : 0;
   app.innerHTML = html;
@@ -874,6 +917,8 @@ function tick() {
   if (lb && S.game?.listen) {
     const left = Math.max(0, S.game.listen.endsAt + (S.role === 'guest' ? S.clock : 0) - Date.now());
     lb.style.width = (100 - left / LISTEN_MS * 100) + '%';
+    if (left < 900 && left > 0 && !S.fading) { S.fading = true; player.fadeOut(800); }
+    if (left > 1500) S.fading = false;
     $('#ltime').textContent = Math.ceil(left / 1000) + ' s';
   }
   const el = $('#timer');
@@ -1123,6 +1168,13 @@ render();
 (async () => {
   let saved = null;
   try { saved = JSON.parse(sessionStorage.getItem(SKEY) || 'null'); } catch {}
+  if (!saved) {
+    try { saved = JSON.parse(localStorage.getItem(LKEY) || 'null'); } catch {}
+    if (saved?.id && !(await idInUse(saved.id))) {
+      cfg.id = saved.id;
+      sessionStorage.setItem(KEY + '.id', saved.id);
+    } else saved = null;
+  }
   if (!saved || Date.now() - saved.at > 6 * 3600e3) return;
   await new Promise(r => window.mqtt ? r() : window.addEventListener('load', r, { once: true }));
   if (saved.role === 'host' && saved.game?.code) {
@@ -1133,5 +1185,21 @@ render();
     join(saved.code, saved);
   }
 })();
+// Fragt andere offene Tabs, ob sie diese Spieler-ID gerade benutzen (dann nicht übernehmen)
+function idInUse(id) {
+  if (!window.BroadcastChannel) return Promise.resolve(false);
+  return new Promise(res => {
+    const ch = new BroadcastChannel('songbattle-ids');
+    const done = v => { ch.close(); res(v); };
+    ch.onmessage = e => { if (e.data?.have === id) done(true); };
+    ch.postMessage({ who: id });
+    setTimeout(() => done(false), 300);
+  });
+}
+if (window.BroadcastChannel) {
+  const ch = new BroadcastChannel('songbattle-ids');
+  ch.onmessage = e => { if (e.data?.who && e.data.who === cfg.id && S.role) ch.postMessage({ have: cfg.id }); };
+}
+
 // Für Tests/Fehlersuche
-window.__sb = { S, cfg, THEMES };
+window.__sb = { S, cfg, THEMES, player };

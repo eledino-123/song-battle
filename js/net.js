@@ -46,11 +46,21 @@ function watch(client, onStatus) {
   client.on('offline', () => onStatus?.('offline'));
   client.on('error', e => console.warn('mqtt', e?.message || e));
   // Handy kommt aus dem Hintergrund zurück → sofort neu verbinden statt auf den Timer zu warten
+  // Nach längerer Zeit im Hintergrund ist die Verbindung auf iOS oft tot, obwohl sie noch als verbunden gilt:
+  // dann sofort hart neu verbinden, statt auf das Keepalive-Timeout zu warten.
+  let hiddenAt = 0;
   const vis = () => {
-    if (client.connected) onStatus?.('online');
-    if (document.visibilityState === 'visible' && !client.connected && !client.disconnecting && !client.disconnected) {
-      try { client.reconnect(); } catch {}
+    if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
+    const away = hiddenAt ? Date.now() - hiddenAt : 0;
+    hiddenAt = 0;
+    if (client.disconnecting || client.disconnected) return;
+    if (client.connected && away > 4000) {
+      onStatus?.('reconnecting');
+      try { client.stream?.destroy?.(); } catch {}
+      return;
     }
+    if (client.connected) onStatus?.('online');
+    else { try { client.reconnect(); } catch {} }
   };
   const off = () => onStatus?.('offline');
   document.addEventListener('visibilitychange', vis);

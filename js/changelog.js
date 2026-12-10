@@ -6,6 +6,17 @@
 
 export const CHANGELOG = [
   {
+    version: 9,
+    date: '2026-12-10',
+    title: 'Refrain, Übergänge & kein Rausfliegen',
+    items: [
+      ['📱', 'Kurz App wechseln? Kein Problem', 'Wer kurz rausgeht (z. B. um in Apple Music nachzuschauen), fliegt nicht mehr raus. Die Runde wartet, bis alle gewählt haben oder die Zeit um ist. Und auch wenn das iPhone die App im Hintergrund schließt, landest du beim Öffnen wieder im Spiel.'],
+      ['🎯', 'Immer die beste Stelle', 'Hörrunde und Aufdecken spielen jetzt die stärkste Stelle des Songs, meistens den Refrain.'],
+      ['🔀', 'Übergang zwischen den Songs', 'In der Hörrunde wird der Song am Ende leiser, ein Whoosh leitet über und der nächste Song fliegt herein.'],
+      ['📊', 'Genauere Sieger-Begründung', 'Mit Punkte-Tabelle (Sieger gegen Zweiten), was konkret stark war, wofür es Abzug gab und warum die anderen verloren haben.'],
+    ],
+  },
+  {
     version: 8,
     date: '2026-12-10',
     title: 'Erklärung zu jedem Thema',

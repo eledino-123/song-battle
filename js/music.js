@@ -147,36 +147,125 @@ export async function enrichSong(s) {
   return s;
 }
 
+/* ---------- Beste Stelle (Refrain) finden ---------- */
+// Lädt die 30-s-Hörprobe, misst die Lautstärke-Energie und sucht das stärkste Fenster.
+// Der Refrain ist fast immer der lauteste, dichteste Teil. Klappt das nicht (z. B. CORS), bleibt es bei 0.
+const hooks = new Map();
+export function findHook(url, len = 10) {
+  if (!url) return Promise.resolve(0);
+  if (hooks.has(url)) return hooks.get(url);
+  const p = (async () => {
+    const ctl = new AbortController();
+    const tm = setTimeout(() => ctl.abort(), 9000);
+    try {
+      const res = await fetch(url, { mode: 'cors', signal: ctl.signal });
+      if (!res.ok) return 0;
+      const buf = await res.arrayBuffer();
+      const Ctx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+      if (!Ctx) return 0;
+      const ctx = new Ctx(1, 22050, 22050);
+      const audio = await new Promise((ok, no) => { const r = ctx.decodeAudioData(buf, ok, no); if (r?.catch) r.catch(no); });
+      return hookFrom(audio, len);
+    } catch { return 0; } finally { clearTimeout(tm); }
+  })();
+  hooks.set(url, p);
+  return p;
+}
+export function hookFrom(audio, len = 10) {
+  const sr = audio.sampleRate, step = 0.25, frame = Math.floor(sr * step);
+  const n = Math.floor(audio.length / frame);
+  const w = Math.round(len / step);
+  if (n <= w + 4) return 0;
+  const chans = [];
+  for (let c = 0; c < audio.numberOfChannels; c++) chans.push(audio.getChannelData(c));
+  const e = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    let s = 0;
+    for (const d of chans) for (let j = i * frame, k = j + frame; j < k; j += 4) s += d[j] * d[j];
+    e[i] = Math.sqrt(s / (frame / 4) / chans.length);
+  }
+  // Ausblenden am Ende der Hörprobe nicht mitnehmen
+  const last = n - w - 6;
+  let sum = 0;
+  for (let i = 0; i < w; i++) sum += e[i];
+  let best = sum, at = 0;
+  for (let i = 1; i <= last; i++) {
+    sum += e[i + w - 1] - e[i - 1];
+    if (sum > best * 1.02) { best = sum; at = i; } // nur klar lautere Stellen ersetzen den frühen Start
+  }
+  return Math.max(0, at * step - 0.5); // halbe Sekunde vorher einsteigen, damit der Einsatz nicht abgeschnitten ist
+}
+
+/* ---------- Soundeffekt für Übergänge (Whoosh) ---------- */
+let actx = null;
+function audioCtx() {
+  const C = window.AudioContext || window.webkitAudioContext;
+  if (!C) return null;
+  if (!actx) actx = new C();
+  return actx;
+}
+// iOS erlaubt Web Audio erst nach einer Berührung
+['pointerdown', 'touchend', 'keydown'].forEach(ev => document.addEventListener(ev, () => { try { audioCtx()?.resume(); } catch {} }, { passive: true }));
+export function whoosh() {
+  const ctx = audioCtx();
+  if (!ctx || ctx.state !== 'running') return;
+  const dur = 0.7, t0 = ctx.currentTime;
+  const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const src = ctx.createBufferSource(); src.buffer = buf;
+  const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.2;
+  f.frequency.setValueAtTime(250, t0); f.frequency.exponentialRampToValueAtTime(4000, t0 + dur * 0.75);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.35, t0 + dur * 0.55); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  src.connect(f).connect(g).connect(ctx.destination);
+  src.start(t0); src.stop(t0 + dur);
+}
+
 // Ein Audio-Player für die ganze App, damit nie zwei Hörproben gleichzeitig laufen
 const audio = new Audio();
 audio.preload = 'none';
-let current = null;
+let current = null, fadeT = null;
 const listeners = new Set();
+function load(song, at = 0) {
+  clearInterval(fadeT);
+  current = song.preview;
+  if (audio.src !== song.preview) audio.src = song.preview;
+  audio.volume = 1;
+  const seek = () => { try { audio.currentTime = at; } catch {} };
+  if (audio.readyState >= 1) seek(); else audio.addEventListener('loadedmetadata', seek, { once: true });
+  audio.play().catch(() => {}).finally(emit);
+  emit();
+}
 export const player = {
   get current() { return current; },
+  // Antippen: an/aus. Startet an der besten Stelle, falls bekannt.
   play(song) {
     if (!song?.preview) return;
     if (current === song.preview && !audio.paused) { audio.pause(); emit(); return; }
-    current = song.preview;
-    audio.src = song.preview;
-    audio.currentTime = 0;
-    audio.volume = 1;
-    audio.play().catch(() => {}).finally(emit);
-    emit();
+    load(song, song.hook || 0);
   },
-  start(song) { // immer von vorne abspielen (kein Umschalten wie bei play)
+  // Immer neu starten (Hörrunde/Aufdecken)
+  start(song, at) {
     if (!song?.preview) return;
-    current = song.preview;
-    if (audio.src !== song.preview) audio.src = song.preview;
-    try { audio.currentTime = 0; } catch {}
-    audio.volume = 1;
-    audio.play().catch(() => {}).finally(emit);
-    emit();
+    load(song, at ?? song.hook ?? 0);
   },
-  stop() { audio.pause(); current = null; emit(); },
+  // Leiser werden und stoppen (auf iOS ist die Lautstärke gesperrt, dort einfach Stopp am Ende)
+  fadeOut(ms = 700) {
+    if (audio.paused) return;
+    clearInterval(fadeT);
+    const steps = 14; let i = 0;
+    fadeT = setInterval(() => {
+      i++;
+      try { audio.volume = Math.max(0, 1 - i / steps); } catch {}
+      if (i >= steps) { clearInterval(fadeT); audio.pause(); try { audio.volume = 1; } catch {} emit(); }
+    }, ms / steps);
+  },
+  stop() { clearInterval(fadeT); audio.pause(); current = null; emit(); },
   playing(preview) { return current === preview && !audio.paused; },
   on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
   get progress() { return audio.duration ? audio.currentTime / audio.duration : 0; },
+  get time() { return audio.currentTime; },
 };
 function emit() { listeners.forEach(f => f()); }
 audio.addEventListener('ended', () => { current = null; emit(); });

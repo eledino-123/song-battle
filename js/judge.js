@@ -107,37 +107,71 @@ function algoComment(song, b, score, seed) {
   return parts.slice(0, 3).join(' ');
 }
 
-// Ausführliche Begründung, warum ein Song (vor allem der Sieger) so stark ist
-function algoWhy(song, b, p, seed) {
-  const r = n => (seed * n) % 1;
+// Punkte-Aufschlüsselung, die in der App als Tabelle (Sieger vs. Zweiter) angezeigt wird
+const PARTS = [['genre', 'Genre', 30], ['vibe', 'Titel & Vibe', 20], ['lang', 'Sprache', 10], ['ex', 'Härte', 10], ['era', 'Jahr', 10], ['aura', 'Aura', 20]];
+const fmtGenre = s => (s.genre || '').split(',')[0].trim();
+const yearNow = () => new Date().getFullYear();
+
+// Genaue Begründung für den Sieger: was er konkret richtig gemacht hat und wofür es Abzug gab
+function algoWhy(song, b, p, score) {
   const out = [];
-  const genre = song.genre ? song.genre.split(',')[0].trim() : '';
-  out.push(pick([
-    `„${song.title}“ von ${song.artist} trifft „${p.t}“ am besten.`,
-    `Die Jury ist sich einig: „${song.title}“ ist die stärkste Antwort auf „${p.t}“.`,
-    `Mit „${song.title}“ hat ${song.artist} diese Runde für sich entschieden.`,
-  ], seed));
-  if (b.genre >= 30) out.push(genre ? `Als ${genre}-Track liefert er genau den Sound, den das Thema verlangt, da muss man nichts erklären.` : 'Der Sound passt exakt zum Thema, da muss man nichts erklären.');
-  else if (b.genre >= 22) out.push('Das Thema lässt viel Spielraum, und dieser Song nutzt ihn perfekt.');
-  else out.push(genre ? `${genre} war nicht die naheliegende Wahl, aber er überzeugt trotzdem.` : 'Nicht die naheliegende Wahl, aber er überzeugt trotzdem.');
-  if (b.hits?.length) out.push(`Schon im Titel steckt das Thema drin (${b.hits.map(h => `„${h}“`).join(', ')}), mehr Bezug geht kaum.`);
-  if (p.lang && b.lang === 10) out.push(`Dazu die richtige Sprache: ${LANG_NAMES[p.lang] || p.lang}, genau wie gefordert.`);
-  if (p.era && song.year && b.era >= 8) out.push(`Und mit Erscheinungsjahr ${song.year} liegt er zeitlich voll im Rahmen.`);
-  if (p.ex === true && song.explicit) out.push('Das Explicit-Label sagt alles: Hier ist die nötige Härte drin.');
-  if (p.ex === false && !song.explicit) out.push('Clean und trotzdem mit voller Wirkung, das passt zur Stimmung.');
-  if (b.aura >= 15) out.push(pick(['Und dann diese Aura: Die Jury hatte beim Reinhören Gänsehaut.', 'Was den Ausschlag gibt, ist die Ausstrahlung. Der Song hat diesen gewissen Moment.', 'Dazu kommt eine Aura, die man nicht messen kann, nur fühlen.'], r(17)));
-  else if (b.aura >= 9) out.push(pick(['Die Vibes stimmen einfach.', 'Beim Reinhören war sofort klar, dass der Song etwas kann.'], r(17)));
+  const genre = fmtGenre(song);
+  const facts = [genre, song.year, song.explicit ? 'explicit' : ''].filter(Boolean).join(', ');
+  out.push(`„${song.title}“ von ${song.artist}${facts ? ` (${facts})` : ''} holt die Runde mit ${score} von 100 Punkten.`);
+  const plus = [], minus = [];
+  if (b.genre >= 30) plus.push(genre ? `${genre} ist genau der Sound, den „${p.t}“ verlangt (Genre ${b.genre}/30)` : `der Sound passt exakt (Genre ${b.genre}/30)`);
+  else if (b.genre >= 22) plus.push(`das Thema lässt beim Genre freie Hand (Genre ${b.genre}/30)`);
+  else minus.push(`Genre ${genre || 'unbekannt'} passt nur bedingt (${b.genre}/30)`);
+  if (b.hits?.length) plus.push(`der Titel trifft das Thema direkt mit ${b.hits.map(h => `„${h}“`).join(', ')} (Vibe ${b.vibe}/20)`);
+  else minus.push(`im Titel steckt kein direkter Bezug zum Thema (Vibe ${b.vibe}/20)`);
+  if (p.lang) {
+    const l = guessLang(song);
+    if (b.lang === 10) plus.push(`der Titel ist auf ${LANG_NAMES[p.lang] || p.lang}, wie gefordert (Sprache 10/10)`);
+    else minus.push(l ? `Sprache ${LANG_NAMES[l] || l} statt ${LANG_NAMES[p.lang] || p.lang} (${b.lang}/10)` : `Sprache am Titel nicht klar als ${LANG_NAMES[p.lang] || p.lang} erkennbar (${b.lang}/10)`);
+  }
+  if (p.era) {
+    const range = `${p.era[0]}–${Math.min(p.era[1], yearNow())}`;
+    if (!song.year) minus.push('Erscheinungsjahr unbekannt');
+    else if (b.era >= 8) plus.push(`${song.year} liegt im gesuchten Zeitraum ${range} (Jahr ${b.era}/10)`);
+    else minus.push(`${song.year} liegt außerhalb von ${range} (Jahr ${b.era}/10)`);
+  }
+  if (p.ex === true) (song.explicit ? plus : minus).push(song.explicit ? 'Explicit-Label, die geforderte Härte ist da (10/10)' : `kein Explicit-Label, es fehlt Härte (${b.ex}/10)`);
+  if (p.ex === false) (!song.explicit ? plus : minus).push(!song.explicit ? 'clean, passend zur Stimmung (10/10)' : `explicit passt nicht ganz zur Stimmung (${b.ex}/10)`);
+  if (b.aura >= 14) plus.push(`die Jury spürt richtig Aura (${b.aura}/20)`);
+  else if (b.aura <= 8) minus.push(`Aura-Wertung nur ${b.aura}/20`);
+  if (plus.length) out.push('Stark: ' + plus.join('; ') + '.');
+  if (minus.length) out.push('Abzug: ' + minus.join('; ') + '.');
   return out.join(' ');
+}
+
+// Kurz: warum ein Song gegen den Sieger verloren hat (die größten Unterschiede)
+function algoLost(song, b, wb, p) {
+  const diffs = PARTS.map(([k]) => [k, wb[k] - b[k]]).filter(([, d]) => d > 0).sort((x, y) => y[1] - x[1]).slice(0, 2);
+  const why = {
+    genre: () => `Genre passt weniger (${fmtGenre(song) || 'unbekannt'})`,
+    vibe: () => 'Titel hat weniger Bezug zum Thema',
+    lang: () => { const l = guessLang(song); return l ? `Sprache (${LANG_NAMES[l] || l} statt ${LANG_NAMES[p.lang] || p.lang})` : `Sprache nicht klar ${LANG_NAMES[p.lang] || p.lang}`; },
+    ex: () => p.ex === true ? 'zu wenig Härte (kein Explicit)' : 'zu explicit für das Thema',
+    era: () => `zeitlich daneben (${song.year || '?'})`,
+    aura: () => `weniger Aura (${b.aura} vs. ${wb.aura})`,
+  };
+  return diffs.length ? diffs.map(([k, d]) => `${why[k]()}: −${d}`).join(', ') : 'knapp dahinter, minimal weniger Bauchgefühl';
 }
 
 export function algoJudge(themeText, picks) {
   const p = themeProfile(themeText);
+  const rows = picks.map(({ playerId, song }) => ({ playerId, song, ...algoScore(song, p) }));
+  const top = Math.max(...rows.map(r => r.score));
+  const win = rows.find(r => r.score === top);
   return {
     jury: 'app',
-    results: picks.map(({ playerId, song }) => {
-      const { score, b } = algoScore(song, p);
-      return { playerId, song, score, comment: algoComment(song, b, score, hash(song.id + 'c')), why: algoWhy(song, b, p, hash(song.id + 'w')) };
-    }),
+    results: rows.map(({ playerId, song, score, b }) => ({
+      playerId, song, score,
+      comment: algoComment(song, b, score, hash(song.id + 'c')),
+      why: algoWhy(song, b, p, score),
+      lost: score < top ? algoLost(song, b, win.b, p) : '',
+      parts: PARTS.map(([k, label, max]) => [label, b[k], max]),
+    })),
   };
 }
 
@@ -158,12 +192,15 @@ const SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['nr', 'score', 'comment', 'why'],
+        required: ['nr', 'thema', 'sound', 'wirkung', 'comment', 'why', 'lost'],
         properties: {
           nr: { type: 'integer' },
-          score: { type: 'integer' },
+          thema: { type: 'integer' },
+          sound: { type: 'integer' },
+          wirkung: { type: 'integer' },
           comment: { type: 'string' },
           why: { type: 'string' },
+          lost: { type: 'string' },
         },
       },
     },
@@ -182,10 +219,12 @@ export async function aiJudge(apiKey, themeText, picks) {
     output_config: { effort: 'low', format: { type: 'json_schema', schema: SCHEMA } },
     system: 'Du bist die Jury in einem Song-Battle-Partyspiel unter Freunden. Spieler wählen zu einem Thema je einen Song aus dem Apple-Music-Katalog. ' +
       'Bewerte jeden Song ehrlich danach, wie gut er das Thema trifft (Stimmung, Text, Sound, Bekanntheit, Wirkung). Nutze dein Musikwissen über die Songs. ' +
-      'Vergib 0–100 Punkte und spreize die Punkte, damit es klare Gewinner gibt. Gleiche Songs bekommen gleiche Punkte. ' +
+      'Vergib pro Song Teilpunkte: "thema" (Themenbezug, 0–40), "sound" (Beat, Produktion, Flow, 0–30), "wirkung" (Aura, Hype, Emotion, 0–30). Die Summe ist die Gesamtwertung. ' +
+      'Spreize die Punkte, damit es klare Gewinner gibt. Gleiche Songs bekommen gleiche Punkte. ' +
       'Schreib pro Song einen kurzen, witzigen Kommentar auf Deutsch in Jugendsprache (max. 25 Wörter), ohne Beleidigungen. ' +
-      'Schreib außerdem pro Song unter "why" eine ausführliche Begründung auf Deutsch (3–5 Sätze): Was macht den Song stark oder schwach für genau dieses Thema? ' +
-      'Geh konkret auf Sound, Beat, Text/Inhalt, Stimmung, Sprache und Wirkung ein und vergleiche mit den anderen Songs. Beim Gewinner muss klar werden, warum er gewinnt.',
+      'Schreib außerdem pro Song unter "why" eine genaue Begründung auf Deutsch (3–5 Sätze): Was macht den Song stark oder schwach für genau dieses Thema? ' +
+      'Sei konkret: nenne echte Details zum Song (worum es im Text geht, wie Beat und Hook klingen, Erscheinungsjahr, Bekanntheit, für welchen Moment er steht) statt allgemeiner Floskeln, und vergleiche beim Namen mit den anderen Songs. ' +
+      'Beim Gewinner muss klar werden, warum genau er gewinnt. Unter "lost" schreib für jeden Song, der nicht gewinnt, in einem Satz, was ihm im Vergleich zum Sieger konkret gefehlt hat (beim Sieger leer lassen).',
     messages: [{ role: 'user', content: `Thema: "${themeText}"\n\nSongs:\n${list}` }],
   });
   if (res.stop_reason === 'refusal') throw new Error('refusal');
@@ -195,8 +234,10 @@ export async function aiJudge(apiKey, themeText, picks) {
   return {
     jury: 'ki',
     results: picks.map(({ playerId, song }, i) => {
-      const r = byNr.get(i + 1) || { score: 50, comment: 'Die KI war sprachlos.', why: '' };
-      return { playerId, song, score: Math.max(0, Math.min(100, Math.round(r.score))), comment: r.comment, why: r.why || '' };
+      const r = byNr.get(i + 1) || { thema: 20, sound: 15, wirkung: 15, comment: 'Die KI war sprachlos.', why: '', lost: '' };
+      const c = (v, m) => Math.max(0, Math.min(m, Math.round(v || 0)));
+      const parts = [['Themenbezug', c(r.thema, 40), 40], ['Sound & Beat', c(r.sound, 30), 30], ['Wirkung & Aura', c(r.wirkung, 30), 30]];
+      return { playerId, song, score: parts.reduce((a, x) => a + x[1], 0), comment: r.comment, why: r.why || '', lost: r.lost || '', parts };
     }),
   };
 }
