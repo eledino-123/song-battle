@@ -1,0 +1,723 @@
+import { THEMES, randomTheme, themeProfile } from './themes.js';
+import { searchSongs, player, STORES } from './music.js';
+import { judge } from './judge.js';
+import { hostRoom, joinRoom, cleanCode } from './net.js';
+
+/* ================= Einstellungen ================= */
+const KEY = 'songbattle.v1';
+const AVATARS = ['😎', '🦁', '🐺', '🦊', '🐸', '👽', '🤖', '👑', '🔥', '💀', '🐉', '🦈', '🥷', '🧛', '🐼', '🦄', '🎧', '🍕'];
+const cfg = Object.assign({
+  id: crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2),
+  name: '', avatar: AVATARS[Math.floor(Math.random() * AVATARS.length)],
+  store: 'DE', apiKey: '', rounds: 5, time: 90,
+}, JSON.parse(localStorage.getItem(KEY) || '{}'));
+const save = () => localStorage.setItem(KEY, JSON.stringify(cfg));
+save();
+
+/* ================= Hilfen ================= */
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const buzz = (ms = 12) => { try { navigator.vibrate?.(ms); } catch {} };
+const appleUrl = u => typeof u === 'string' && /^https:\/\/[a-z0-9.-]+\.(mzstatic\.com|apple\.com)\//i.test(u) ? u : '';
+function toast(msg) {
+  const t = document.createElement('div');
+  t.className = 'toast'; t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.classList.add('out'), 2200);
+  setTimeout(() => t.remove(), 2700);
+}
+
+/* ================= Zustand ================= */
+// S.game ist der öffentliche Spielstand, den der Host an alle schickt.
+const S = {
+  role: null,       // 'host' | 'guest' | null
+  net: null,
+  game: null,
+  endsAt: 0,        // lokale Uhrzeit, wann die Wahlzeit endet
+  myPick: null,     // eigener Song (nur lokal bekannt, bis aufgedeckt wird)
+  results: [], query: '', searching: false, searchErr: '',
+  screen: 'home', joinCode: '',
+};
+// Nur beim Host:
+const H = { picks: new Map(), conn2player: new Map(), timer: null };
+
+/* ================= Host-Logik ================= */
+function newGame(code) {
+  return {
+    code, phase: 'lobby', hostId: cfg.id,
+    players: [{ id: cfg.id, name: cfg.name, avatar: cfg.avatar, score: 0, online: true, picked: false, last: 0 }],
+    settings: { rounds: cfg.rounds, time: cfg.time },
+    jury: cfg.apiKey ? 'ki' : 'app',
+    round: 0, theme: null, usedThemes: [], suggestions: [],
+    results: [], revealIdx: 0, history: [],
+  };
+}
+
+function sync() {
+  const g = S.game;
+  const left = g.phase === 'pick' ? Math.max(0, S.endsAt - Date.now()) : 0;
+  // Songs erst nach der Wahl an alle schicken
+  S.net?.broadcast({ t: 'state', game: g, left });
+  render();
+}
+
+function hostMessage(connId, msg) {
+  const g = S.game;
+  if (!msg || typeof msg !== 'object') return;
+  if (msg.t === 'hello') {
+    const id = String(msg.id || '').slice(0, 64);
+    if (!id) return;
+    const name = String(msg.name || 'Gast').trim().slice(0, 16) || 'Gast';
+    const avatar = AVATARS.includes(msg.avatar) ? msg.avatar : '😎';
+    let p = g.players.find(x => x.id === id);
+    if (!p) {
+      if (g.players.length >= 12) { S.net.send(connId, { t: 'error', msg: 'Der Raum ist voll (max. 12).' }); return; }
+      p = { id, name, avatar, score: 0, online: true, picked: false, last: 0 };
+      g.players.push(p);
+      if (g.phase !== 'lobby') toast(`${name} ist dazugekommen`);
+    }
+    Object.assign(p, { name, avatar, online: true });
+    H.conn2player.set(connId, id);
+    sync();
+    return;
+  }
+  const pid = H.conn2player.get(connId);
+  if (!pid) return;
+  if (msg.t === 'pick') hostSetPick(pid, msg.song);
+  if (msg.t === 'unpick') hostSetPick(pid, null);
+}
+
+function cleanSong(s) {
+  if (!s || typeof s !== 'object') return null;
+  const str = (v, n) => String(v ?? '').slice(0, n);
+  const song = {
+    id: Number(s.id) || 0, title: str(s.title, 120), artist: str(s.artist, 120), album: str(s.album, 120),
+    year: Number(s.year) || null, genre: str(s.genre, 40), explicit: !!s.explicit, ms: Number(s.ms) || 0,
+    art: appleUrl(s.art), preview: appleUrl(s.preview), url: appleUrl(s.url),
+  };
+  return song.id && song.title ? song : null;
+}
+
+function hostSetPick(pid, song) {
+  const g = S.game;
+  if (g.phase !== 'pick') return;
+  const p = g.players.find(x => x.id === pid);
+  if (!p) return;
+  song = song ? cleanSong(song) : null;
+  if (song) H.picks.set(pid, song); else H.picks.delete(pid);
+  p.picked = !!song;
+  const active = g.players.filter(x => x.online);
+  if (active.length && active.every(x => x.picked)) return hostJudge();
+  sync();
+}
+
+function hostLeave(connId) {
+  const pid = H.conn2player.get(connId);
+  H.conn2player.delete(connId);
+  const p = S.game.players.find(x => x.id === pid);
+  if (!p) return;
+  if ([...H.conn2player.values()].includes(pid)) return; // noch anders verbunden
+  if (S.game.phase === 'lobby') S.game.players = S.game.players.filter(x => x.id !== pid);
+  else p.online = false;
+  sync();
+  // Wenn jetzt alle Übrigen gewählt haben, weiter
+  const g = S.game;
+  if (g.phase === 'pick') {
+    const active = g.players.filter(x => x.online);
+    if (active.length && active.every(x => x.picked)) hostJudge();
+  }
+}
+
+function hostThemePhase() {
+  const g = S.game;
+  g.round += 1;
+  g.phase = 'theme';
+  const sug = [];
+  while (sug.length < 3) {
+    const t = randomTheme([...g.usedThemes, ...sug.map(x => x.t)]);
+    if (!sug.includes(t)) sug.push(t);
+  }
+  g.suggestions = sug.map(x => ({ t: x.t, e: x.e }));
+  sync();
+}
+
+function hostStartRound(themeText) {
+  const g = S.game;
+  const p = themeProfile(themeText);
+  g.theme = { t: p.t, e: p.e };
+  g.usedThemes.push(p.t);
+  g.phase = 'pick';
+  g.results = []; g.revealIdx = 0;
+  H.picks.clear();
+  g.players.forEach(x => { x.picked = false; x.last = 0; });
+  S.myPick = null; S.results = []; S.query = '';
+  S.endsAt = Date.now() + g.settings.time * 1000;
+  clearTimeout(H.timer);
+  H.timer = setTimeout(hostJudge, g.settings.time * 1000 + 600);
+  sync();
+}
+
+async function hostJudge() {
+  const g = S.game;
+  if (g.phase !== 'pick') return;
+  clearTimeout(H.timer);
+  g.phase = 'judging';
+  sync();
+  const picks = [...H.picks.entries()].map(([playerId, song]) => ({ playerId, song }));
+  let res = { jury: 'app', results: [] };
+  if (picks.length) res = await judge({ apiKey: cfg.apiKey, theme: g.theme.t, picks });
+  g.jury = res.jury;
+  // Aufsteigend sortiert: der Sieger wird zuletzt aufgedeckt
+  g.results = res.results.sort((a, b) => a.score - b.score);
+  const top = g.results.length ? g.results[g.results.length - 1].score : 0;
+  for (const r of g.results) {
+    const p = g.players.find(x => x.id === r.playerId);
+    if (p) { p.score += r.score; p.last = r.score; }
+    r.win = r.score === top;
+  }
+  const winners = g.results.filter(r => r.win).map(r => g.players.find(p => p.id === r.playerId)?.name).filter(Boolean);
+  g.history.push({ theme: g.theme, winners, top });
+  g.phase = 'reveal';
+  g.revealIdx = 0;
+  sync();
+}
+
+function hostNext() {
+  const g = S.game;
+  buzz();
+  if (g.phase === 'reveal' && g.revealIdx < g.results.length) { g.revealIdx += 1; return sync(); }
+  if (g.round >= g.settings.rounds) { g.phase = 'final'; return sync(); }
+  hostThemePhase();
+}
+
+function hostRestart() {
+  const g = S.game;
+  Object.assign(g, { phase: 'lobby', round: 0, theme: null, usedThemes: [], results: [], revealIdx: 0, history: [] });
+  g.players = g.players.filter(p => p.online);
+  g.players.forEach(p => { p.score = 0; p.last = 0; p.picked = false; });
+  sync();
+}
+
+async function createGame() {
+  if (!ensureName()) return;
+  setBusy('Raum wird erstellt…');
+  try {
+    S.role = 'host';
+    S.net = await hostRoom({ message: hostMessage, leave: hostLeave });
+    S.game = newGame(S.net.code);
+    history.replaceState(null, '', location.pathname + location.search.replace(/([?&])code=[^&]*&?/, '$1').replace(/[?&]$/, ''));
+    sync();
+  } catch (e) {
+    S.role = null;
+    setBusy(null);
+    toast('Fehler: ' + (e.message || e.type || e));
+  }
+}
+
+/* ================= Gast-Logik ================= */
+async function join(codeRaw) {
+  if (!ensureName()) return;
+  const code = cleanCode(codeRaw);
+  if (code.length !== 5) { toast('Der Code hat 5 Zeichen.'); return; }
+  setBusy('Verbinde mit Raum ' + code + '…');
+  try {
+    S.role = 'guest';
+    S.net = await joinRoom(code, {
+      message: guestMessage,
+      close: () => { if (S.role === 'guest') { leave(); toast('Verbindung zum Host verloren.'); } },
+    });
+    S.net.send({ t: 'hello', id: cfg.id, name: cfg.name, avatar: cfg.avatar });
+  } catch (e) {
+    S.role = null; S.net = null;
+    setBusy(null);
+    toast(e.message || 'Beitreten fehlgeschlagen.');
+  }
+}
+
+function guestMessage(msg) {
+  if (msg?.t === 'error') { toast(msg.msg); return; }
+  if (msg?.t !== 'state') return;
+  const prev = S.game;
+  S.game = msg.game;
+  if (msg.game.phase === 'pick') S.endsAt = Date.now() + msg.left;
+  if (msg.game.phase === 'pick' && (!prev || prev.phase !== 'pick' || prev.round !== msg.game.round)) {
+    S.myPick = null; S.results = []; S.query = '';
+  }
+  render();
+}
+
+function sendPick(song) {
+  S.myPick = song;
+  buzz(25);
+  if (S.role === 'host') hostSetPick(cfg.id, song);
+  else { S.net.send(song ? { t: 'pick', song } : { t: 'unpick' }); render(); }
+}
+
+function leave() {
+  try { S.net?.close(); } catch {}
+  clearTimeout(H.timer);
+  player.stop();
+  Object.assign(S, { role: null, net: null, game: null, myPick: null, screen: 'home' });
+  H.picks.clear(); H.conn2player.clear();
+  render();
+}
+
+/* ================= Ansichten ================= */
+const app = $('#app');
+let busyMsg = null;
+function setBusy(m) { busyMsg = m; render(); }
+
+function ensureName() {
+  const inp = $('#name');
+  if (inp) cfg.name = inp.value.trim().slice(0, 16);
+  if (!cfg.name) { toast('Gib zuerst deinen Namen ein.'); inp?.focus(); return false; }
+  save();
+  return true;
+}
+
+const avatarEl = (p, cls = '') => `<span class="av ${cls}">${esc(p.avatar)}</span>`;
+const cover = (s, cls = '') => s?.art ? `<img class="cover ${cls}" src="${esc(s.art)}" alt="" loading="lazy">` : `<span class="cover ${cls} empty">♪</span>`;
+const playBtn = s => s?.preview ? `<button class="play ${player.playing(s.preview) ? 'on' : ''}" data-play="${esc(s.preview)}" aria-label="Hörprobe">${player.playing(s.preview) ? '❚❚' : '▶'}</button>` : '';
+const isHost = () => S.role === 'host';
+const me = () => S.game?.players.find(p => p.id === cfg.id);
+
+function vHome() {
+  const code = cleanCode(new URLSearchParams(location.search).get('code') || S.joinCode);
+  return `
+  <section class="screen home">
+    <header class="logo">
+      <div class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+      <h1>SONG<br><span>BATTLE</span></h1>
+      <p>Thema. Song. Jury. Wer hat den besseren Geschmack?</p>
+    </header>
+    <div class="card">
+      <label class="lbl" for="name">Dein Name</label>
+      <div class="namerow">
+        <button class="av big" id="avbtn" aria-label="Avatar wählen">${esc(cfg.avatar)}</button>
+        <input id="name" maxlength="16" autocomplete="nickname" placeholder="z. B. Edin" value="${esc(cfg.name)}">
+      </div>
+      <div class="avgrid" id="avgrid" hidden>${AVATARS.map(a => `<button data-av="${a}" class="${a === cfg.avatar ? 'on' : ''}">${a}</button>`).join('')}</div>
+    </div>
+    ${code ? `
+    <div class="card invite">
+      <p>Du wurdest eingeladen in Raum</p>
+      <div class="code small">${code.split('').map(c => `<b>${c}</b>`).join('')}</div>
+      <button class="btn primary" data-act="join" data-code="${code}">Beitreten</button>
+    </div>` : ''}
+    <button class="btn primary big" data-act="create">🎤 Spiel erstellen</button>
+    <div class="card joinbox">
+      <label class="lbl" for="code">Mit Code beitreten</label>
+      <div class="joinrow">
+        <input id="code" class="codeinp" maxlength="5" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="ABCDE" value="${esc(S.joinCode)}">
+        <button class="btn" data-act="joincode">Los</button>
+      </div>
+    </div>
+    <details class="card how">
+      <summary>So geht's</summary>
+      <ol>
+        <li>Einer erstellt das Spiel und schickt den Code oder Einladungslink.</li>
+        <li>Jede Runde gibt es ein Thema, z. B. <i>„Aggressiver Rap – maximale Aura“</i>.</li>
+        <li>Alle suchen heimlich einen passenden Song aus dem ganzen Apple-Music-Katalog.</li>
+        <li>Die Jury bewertet jeden Song mit 0–100 Punkten. Die Songs werden nacheinander aufgedeckt, der beste zum Schluss.</li>
+        <li>Nach allen Runden gewinnt, wer die meisten Punkte hat.</li>
+      </ol>
+    </details>
+    <button class="link" data-act="settings">⚙︎ Einstellungen</button>
+  </section>`;
+}
+
+function vSettings() {
+  return `
+  <section class="screen">
+    <div class="top"><button class="back" data-act="home">‹ Zurück</button><h2>Einstellungen</h2><span></span></div>
+    <div class="card">
+      <label class="lbl" for="store">Apple-Music-Land für die Suche</label>
+      <select id="store">${STORES.map(([c, n]) => `<option value="${c}" ${c === cfg.store ? 'selected' : ''}>${n}</option>`).join('')}</select>
+      <p class="hint">Im Katalog jedes Landes sind fast alle internationalen Songs: Deutschrap, französischer und niederländischer Rap, US-Hip-Hop, Pop, Latin und mehr. Das Land ändert nur, welche Treffer zuerst kommen.</p>
+    </div>
+    <div class="card">
+      <label class="lbl" for="apikey">KI-Jury (optional, nur für den Host)</label>
+      <input id="apikey" type="password" autocomplete="off" placeholder="Anthropic-API-Key: sk-ant-…" value="${esc(cfg.apiKey)}">
+      <p class="hint">Mit Key bewertet Claude die Songs mit echtem Musikwissen und schreibt Kommentare. Ohne Key bewertet die eingebaute App-Jury nach Genre, Titel, Sprache, Erscheinungsjahr und Bauchgefühl. Der Key bleibt nur auf diesem Gerät und wird direkt an Anthropic geschickt. Jede Bewertung kostet ein paar Cent.</p>
+    </div>
+    <button class="btn primary" data-act="savesettings">Speichern</button>
+  </section>`;
+}
+
+function playersList(g, showPicked) {
+  return `<ul class="players">${g.players.map(p => `
+    <li class="${p.online ? '' : 'off'} ${p.id === cfg.id ? 'me' : ''}">
+      ${avatarEl(p)}<span class="pn">${esc(p.name)}${p.id === g.hostId ? ' <i title="Host">👑</i>' : ''}</span>
+      ${showPicked ? `<span class="tick ${p.picked ? 'on' : ''}">${p.picked ? '✓' : '…'}</span>` : `<span class="pts">${p.score}</span>`}
+    </li>`).join('')}</ul>`;
+}
+
+function vLobby() {
+  const g = S.game;
+  const link = inviteLink();
+  return `
+  <section class="screen lobby">
+    <div class="top"><button class="back" data-act="leave">‹ Verlassen</button><h2>Lobby</h2><span></span></div>
+    <div class="card center">
+      <p class="lbl">Raum-Code</p>
+      <div class="code" data-act="copycode">${g.code.split('').map(c => `<b>${c}</b>`).join('')}</div>
+      <div class="row2">
+        <button class="btn primary" data-act="share">📨 Freunde einladen</button>
+        <button class="btn" data-act="copylink">🔗 Link kopieren</button>
+      </div>
+      <p class="hint tiny">${esc(link)}</p>
+    </div>
+    <div class="card">
+      <p class="lbl">Spieler (${g.players.length})</p>
+      ${playersList(g, false)}
+    </div>
+    ${isHost() ? `
+    <div class="card">
+      <p class="lbl">Runden</p>
+      <div class="seg" data-set="rounds">${[3, 5, 7, 10].map(n => `<button data-v="${n}" class="${g.settings.rounds === n ? 'on' : ''}">${n}</button>`).join('')}</div>
+      <p class="lbl">Zeit pro Song-Wahl</p>
+      <div class="seg" data-set="time">${[45, 60, 90, 120, 180].map(n => `<button data-v="${n}" class="${g.settings.time === n ? 'on' : ''}">${n < 120 ? n + 's' : n / 60 + 'm'}</button>`).join('')}</div>
+      <p class="hint">Jury: ${g.jury === 'ki' ? '🤖 KI-Jury (Claude)' : '🎛️ App-Jury'} ${g.jury === 'ki' ? '' : '· KI-Jury in den Einstellungen aktivieren'}</p>
+    </div>
+    <button class="btn primary big" data-act="start" ${g.players.length < 2 ? 'disabled' : ''}>${g.players.length < 2 ? 'Warte auf Mitspieler…' : '▶ Spiel starten'}</button>
+    ` : `
+    <div class="card center wait"><div class="dots"><i></i><i></i><i></i></div><p>Warte, bis der Host startet…</p>
+      <p class="hint">${g.settings.rounds} Runden · ${g.settings.time}s pro Wahl · ${g.jury === 'ki' ? '🤖 KI-Jury' : '🎛️ App-Jury'}</p></div>`}
+  </section>`;
+}
+
+function roundBadge(g) { return `<span class="rbadge">Runde ${g.round}/${g.settings.rounds}</span>`; }
+
+function vTheme() {
+  const g = S.game;
+  if (!isHost()) return `
+  <section class="screen center-screen">
+    ${roundBadge(g)}
+    <div class="bigicon spin">🎲</div>
+    <h2>Der Host wählt das Thema…</h2>
+    ${scoreStrip(g)}
+  </section>`;
+  return `
+  <section class="screen">
+    <div class="top"><span></span>${roundBadge(g)}<span></span></div>
+    <h2 class="h-center">Thema für diese Runde</h2>
+    <div class="themes">
+      ${g.suggestions.map(x => `<button class="theme-opt" data-theme="${esc(x.t)}"><span>${x.e}</span>${esc(x.t)}</button>`).join('')}
+    </div>
+    <button class="btn" data-act="reroll">🎲 Andere Vorschläge</button>
+    <div class="card">
+      <label class="lbl" for="custom">Oder eigenes Thema</label>
+      <div class="joinrow"><input id="custom" maxlength="80" placeholder="z. B. Song für den Abschlussball"><button class="btn primary" data-act="customtheme">OK</button></div>
+    </div>
+  </section>`;
+}
+
+function vPick() {
+  const g = S.game;
+  const mine = me();
+  if (S.myPick && mine?.picked) {
+    return `
+    <section class="screen pick">
+      ${themeHeader(g)}
+      <div class="card chosen">
+        <p class="lbl">Deine Wahl</p>
+        <div class="song big">${cover(S.myPick, 'lg')}<div class="meta"><b>${esc(S.myPick.title)}</b><span>${esc(S.myPick.artist)}</span></div>${playBtn(S.myPick)}</div>
+        <button class="btn" data-act="unpick">Doch anders entscheiden</button>
+      </div>
+      <div class="card"><p class="lbl">Wer ist fertig?</p>${playersList(g, true)}</div>
+    </section>`;
+  }
+  return `
+  <section class="screen pick">
+    ${themeHeader(g)}
+    <div class="search">
+      <input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="Song oder Artist suchen…" value="${esc(S.query)}">
+    </div>
+    <div id="results" class="results">${resultsHtml()}</div>
+    <div class="donebar" id="donebar">${doneBar(g)}</div>
+  </section>`;
+}
+
+function themeHeader(g) {
+  return `<div class="themehead">
+    <div class="th-top">${roundBadge(g)}<span class="timer" id="timer"></span></div>
+    <div class="th-title"><span>${esc(g.theme.e)}</span>${esc(g.theme.t)}</div>
+    <div class="tbar"><i id="tbar"></i></div>
+  </div>`;
+}
+
+function doneBar(g) {
+  const n = g.players.filter(p => p.picked).length;
+  return `<span>${g.players.filter(p => p.online).map(p => `<i class="${p.picked ? 'on' : ''}">${esc(p.avatar)}</i>`).join('')}</span><small>${n}/${g.players.filter(p => p.online).length} fertig</small>`;
+}
+
+function resultsHtml() {
+  if (S.searchErr) return `<p class="empty">${esc(S.searchErr)}</p>`;
+  if (S.searching && !S.results.length) return `<p class="empty"><span class="dots"><i></i><i></i><i></i></span></p>`;
+  if (!S.results.length) return S.query.length >= 2 ? `<p class="empty">Nichts gefunden.</p>` : `<p class="empty">Tipp einen Song oder Artist ein.<br><small>Alle Songs aus Apple Music, mit 30-Sekunden-Hörprobe.</small></p>`;
+  return S.results.map((s, i) => `
+    <div class="song" data-i="${i}">
+      ${cover(s)}
+      <div class="meta"><b>${esc(s.title)}</b><span>${s.explicit ? '<em class="e">E</em>' : ''}${esc(s.artist)}${s.year ? ' · ' + s.year : ''}</span></div>
+      ${playBtn(s)}
+    </div>`).join('');
+}
+
+function vJudging() {
+  const g = S.game;
+  return `
+  <section class="screen center-screen">
+    ${roundBadge(g)}
+    <div class="bigicon pulse">${g.jury === 'ki' ? '🤖' : '🎛️'}</div>
+    <h2>Die Jury bewertet…</h2>
+    <p class="hint">${esc(g.theme.e)} ${esc(g.theme.t)}</p>
+  </section>`;
+}
+
+function resultCard(r, g, i, shown) {
+  const p = g.players.find(x => x.id === r.playerId) || { name: '?', avatar: '❓' };
+  if (!shown) return `<div class="rcard hidden"><span>#${g.results.length - i}</span><b>?</b></div>`;
+  const place = g.results.filter(x => x.score > r.score).length + 1;
+  return `
+  <div class="rcard ${r.win && g.revealIdx >= g.results.length ? 'win' : ''} ${i === g.revealIdx - 1 ? 'fresh' : ''}">
+    <div class="rhead">${avatarEl(p)}<b>${esc(p.name)}</b><span class="place">#${place}</span></div>
+    <div class="song">${cover(r.song, 'lg')}<div class="meta"><b>${esc(r.song.title)}</b><span>${esc(r.song.artist)}${r.song.year ? ' · ' + r.song.year : ''}</span></div>${playBtn(r.song)}</div>
+    <div class="score"><div class="sbar"><i style="--w:${r.score}%"></i></div><strong>${r.score}</strong></div>
+    <p class="comment">„${esc(r.comment)}“</p>
+    ${r.song.url ? `<a class="am" href="${esc(r.song.url)}" target="_blank" rel="noopener">In Apple Music öffnen ↗</a>` : ''}
+  </div>`;
+}
+
+function vReveal() {
+  const g = S.game;
+  const done = g.revealIdx >= g.results.length;
+  const missing = g.players.filter(p => !g.results.some(r => r.playerId === p.id));
+  return `
+  <section class="screen reveal">
+    <div class="themehead small"><div class="th-top">${roundBadge(g)}<span class="jbadge">${g.jury === 'ki' ? '🤖 KI-Jury' : '🎛️ App-Jury'}</span></div>
+      <div class="th-title"><span>${esc(g.theme.e)}</span>${esc(g.theme.t)}</div></div>
+    ${!g.results.length ? `<div class="card center"><p>Niemand hat rechtzeitig gewählt. 🤷</p></div>` : ''}
+    <div class="rlist">${g.results.map((r, i) => resultCard(r, g, i, i < g.revealIdx)).reverse().join('')}</div>
+    ${done && missing.length ? `<p class="hint center">Kein Song: ${missing.map(p => esc(p.name)).join(', ')} (0 Punkte)</p>` : ''}
+    ${done ? `<div class="card"><p class="lbl">Zwischenstand</p>${scoreTable(g)}</div>` : ''}
+    <div class="sticky">
+      ${isHost()
+        ? `<button class="btn primary big" data-act="next">${!done ? (g.revealIdx === g.results.length - 1 ? '🏆 Sieger aufdecken' : 'Nächsten Song aufdecken') : g.round >= g.settings.rounds ? '🏁 Endergebnis' : 'Nächste Runde ▶'}</button>`
+        : `<p class="hint center">${done ? 'Warte auf den Host…' : 'Der Host deckt auf…'}</p>`}
+    </div>
+  </section>`;
+}
+
+function scoreTable(g) {
+  const list = [...g.players].sort((a, b) => b.score - a.score);
+  return `<ol class="table">${list.map((p, i) => `<li class="${p.id === cfg.id ? 'me' : ''}"><span class="rk">${i + 1}</span>${avatarEl(p)}<span class="pn">${esc(p.name)}</span>${p.last ? `<small>+${p.last}</small>` : ''}<b>${p.score}</b></li>`).join('')}</ol>`;
+}
+
+function scoreStrip(g) {
+  if (!g.round || g.round === 1) return '';
+  return `<div class="card">${scoreTable(g)}</div>`;
+}
+
+function vFinal() {
+  const g = S.game;
+  const list = [...g.players].sort((a, b) => b.score - a.score);
+  const pod = [list[1], list[0], list[2]];
+  return `
+  <section class="screen final">
+    <h2 class="h-center">🏆 Endergebnis</h2>
+    <div class="podium">${pod.map((p, i) => p ? `<div class="pd p${[2, 1, 3][i]}">${avatarEl(p, 'big')}<b>${esc(p.name)}</b><span>${p.score}</span><div class="block">${[2, 1, 3][i]}</div></div>` : '<div class="pd"></div>').join('')}</div>
+    <div class="card">${scoreTable(g)}</div>
+    <div class="card"><p class="lbl">Rundensieger</p><ul class="hist">${g.history.map(h => `<li><span>${esc(h.theme.e)}</span><div><b>${esc(h.theme.t)}</b><small>${h.winners.map(esc).join(' & ') || '–'} · ${h.top} Pkt.</small></div></li>`).join('')}</ul></div>
+    ${isHost() ? `<button class="btn primary big" data-act="restart">🔁 Nochmal spielen</button>` : `<p class="hint center">Der Host kann eine neue Partie starten.</p>`}
+    <button class="btn" data-act="leave">Beenden</button>
+  </section>`;
+}
+
+/* ================= Rendern ================= */
+let lastKey = '';
+function render() {
+  let html, key;
+  if (busyMsg && !S.game) { key = 'busy'; html = `<section class="screen center-screen"><div class="dots"><i></i><i></i><i></i></div><p>${esc(busyMsg)}</p></section>`; }
+  else if (!S.game) { busyMsg = null; key = S.screen; html = S.screen === 'settings' ? vSettings() : vHome(); }
+  else {
+    busyMsg = null;
+    const g = S.game;
+    const mine = me();
+    key = g.phase + g.round + (g.phase === 'pick' ? (S.myPick && mine?.picked ? 'chosen' : 'search') : '');
+    // Suche nicht neu aufbauen, sonst verliert das Eingabefeld den Fokus
+    if (key === lastKey && g.phase === 'pick' && key.endsWith('search')) {
+      $('#donebar').innerHTML = doneBar(g);
+      return;
+    }
+    html = ({ lobby: vLobby, theme: vTheme, pick: vPick, judging: vJudging, reveal: vReveal, final: vFinal })[g.phase]();
+    // Aufdecken: Hörprobe des neuen Songs automatisch abspielen
+    if (g.phase === 'reveal' && g.revealIdx > 0 && S.lastRevealed !== g.round + ':' + g.revealIdx) {
+      S.lastRevealed = g.round + ':' + g.revealIdx;
+      const r = g.results[g.revealIdx - 1];
+      if (r?.song.preview) setTimeout(() => player.play(r.song), 300);
+      buzz(r?.win ? [30, 60, 30] : 15);
+    }
+    if (g.phase !== 'reveal' && g.phase !== 'pick') player.stop();
+  }
+  const scroll = key === lastKey ? window.scrollY : 0;
+  app.innerHTML = html;
+  if (key !== lastKey) app.firstElementChild?.classList.add('enter');
+  lastKey = key;
+  window.scrollTo(0, scroll);
+  tick();
+}
+
+function tick() {
+  const el = $('#timer');
+  if (!el || S.game?.phase !== 'pick') return;
+  const left = Math.max(0, S.endsAt - Date.now());
+  const s = Math.ceil(left / 1000);
+  el.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  el.classList.toggle('hurry', s <= 10);
+  const bar = $('#tbar');
+  if (bar) bar.style.width = (left / (S.game.settings.time * 1000) * 100) + '%';
+}
+setInterval(tick, 250);
+
+player.on(() => {
+  document.querySelectorAll('[data-play]').forEach(b => {
+    const on = player.playing(b.dataset.play);
+    b.classList.toggle('on', on);
+    b.textContent = on ? '❚❚' : '▶';
+  });
+});
+
+/* ================= Suche ================= */
+let searchT = null, searchAbort = null;
+function onSearch(q) {
+  S.query = q;
+  clearTimeout(searchT);
+  searchT = setTimeout(async () => {
+    searchAbort?.abort();
+    searchAbort = new AbortController();
+    S.searching = true; S.searchErr = '';
+    if (q.trim().length < 2) { S.results = []; S.searching = false; updateResults(); return; }
+    updateResults();
+    try {
+      S.results = await searchSongs(q, cfg.store, searchAbort.signal);
+      S.searching = false;
+      updateResults();
+    } catch (e) {
+      if (e.name === 'AbortError') return;
+      S.searching = false;
+      S.searchErr = 'Suche gerade nicht erreichbar. Nochmal versuchen?';
+      updateResults();
+    }
+  }, 300);
+}
+function updateResults() { const r = $('#results'); if (r) r.innerHTML = resultsHtml(); }
+
+function confirmSong(s) {
+  player.play(s);
+  const sheet = document.createElement('div');
+  sheet.className = 'sheet-wrap';
+  sheet.innerHTML = `<div class="sheet">
+    <div class="grab"></div>
+    ${cover(s, 'xl')}
+    <h3>${esc(s.title)}</h3>
+    <p>${s.explicit ? '<em class="e">E</em>' : ''}${esc(s.artist)}${s.year ? ' · ' + s.year : ''}<br><small>${esc(s.album)} · ${esc(s.genre)}</small></p>
+    <button class="btn primary big" data-ok>✅ Diesen Song nehmen</button>
+    <button class="btn" data-cancel>Weitersuchen</button>
+  </div>`;
+  document.body.appendChild(sheet);
+  requestAnimationFrame(() => sheet.classList.add('open'));
+  const close = () => { sheet.classList.remove('open'); setTimeout(() => sheet.remove(), 250); };
+  sheet.addEventListener('click', e => {
+    if (e.target === sheet || e.target.closest('[data-cancel]')) close();
+    if (e.target.closest('[data-ok]')) { close(); if (S.game?.phase === 'pick') sendPick(s); }
+  });
+}
+
+/* ================= Einladen ================= */
+function inviteLink() {
+  const u = new URL(location.href);
+  u.search = '';
+  u.hash = '';
+  u.searchParams.set('code', S.game.code);
+  const peer = new URLSearchParams(location.search).get('peer');
+  if (peer) u.searchParams.set('peer', peer);
+  return u.toString();
+}
+async function copy(text, msg) {
+  try { await navigator.clipboard.writeText(text); toast(msg); }
+  catch { prompt('Kopieren:', text); }
+}
+
+/* ================= Ereignisse ================= */
+app.addEventListener('click', e => {
+  const t = e.target;
+  const pb = t.closest('[data-play]');
+  if (pb) {
+    e.stopPropagation();
+    const s = { preview: pb.dataset.play };
+    player.play(s);
+    return;
+  }
+  const av = t.closest('[data-av]');
+  if (av) { cfg.avatar = av.dataset.av; cfg.name = $('#name').value.trim().slice(0, 16); save(); buzz(); render(); return; }
+  if (t.closest('#avbtn')) { const g = $('#avgrid'); g.hidden = !g.hidden; return; }
+  const row = t.closest('.results .song');
+  if (row) { confirmSong(S.results[+row.dataset.i]); return; }
+  const th = t.closest('[data-theme]');
+  if (th && isHost()) { buzz(); hostStartRound(th.dataset.theme); return; }
+  const seg = t.closest('.seg button');
+  if (seg && isHost()) {
+    const k = seg.parentElement.dataset.set; const v = +seg.dataset.v;
+    S.game.settings[k] = v; cfg[k] = v; save(); sync(); return;
+  }
+  const a = t.closest('[data-act]');
+  if (!a) return;
+  const act = a.dataset.act;
+  buzz(8);
+  ({
+    create: createGame,
+    join: () => join(a.dataset.code),
+    joincode: () => join($('#code').value),
+    settings: () => { cfg.name = $('#name')?.value.trim().slice(0, 16) || cfg.name; save(); S.screen = 'settings'; render(); },
+    home: () => { S.screen = 'home'; render(); },
+    savesettings: () => { cfg.store = $('#store').value; cfg.apiKey = $('#apikey').value.trim(); save(); toast('Gespeichert'); S.screen = 'home'; render(); },
+    leave: () => { if (!S.game || S.game.phase === 'lobby' || S.game.phase === 'final' || confirm('Spiel wirklich verlassen?')) leave(); },
+    share: async () => {
+      const url = inviteLink();
+      const text = `Song Battle! Komm in meinen Raum: Code ${S.game.code}`;
+      if (navigator.share) { try { await navigator.share({ title: 'Song Battle', text, url }); } catch {} }
+      else copy(url, 'Einladungslink kopiert');
+    },
+    copylink: () => copy(inviteLink(), 'Einladungslink kopiert'),
+    copycode: () => copy(S.game.code, 'Code kopiert'),
+    start: () => { if (S.game.players.length >= 2) hostThemePhase(); },
+    reroll: () => { S.game.round -= 1; hostThemePhase(); },
+    customtheme: () => { const v = $('#custom').value.trim(); if (v.length >= 3) hostStartRound(v); else toast('Thema ist zu kurz.'); },
+    unpick: () => sendPick(null),
+    next: hostNext,
+    restart: hostRestart,
+  })[act]?.();
+});
+
+app.addEventListener('input', e => {
+  if (e.target.id === 'q') onSearch(e.target.value);
+  if (e.target.id === 'code') { const v = cleanCode(e.target.value); if (v !== e.target.value) e.target.value = v; S.joinCode = v; }
+  if (e.target.id === 'name') { cfg.name = e.target.value.trim().slice(0, 16); save(); }
+});
+app.addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  if (e.target.id === 'code') join(e.target.value);
+  if (e.target.id === 'custom') $('[data-act="customtheme"]').click();
+  if (e.target.id === 'q') e.target.blur();
+});
+
+// Host schließt die Seite → Gäste merken es über die getrennte Verbindung
+window.addEventListener('beforeunload', e => {
+  if (S.role === 'host' && S.game && S.game.phase !== 'lobby' && S.game.phase !== 'final') { e.preventDefault(); e.returnValue = ''; }
+});
+
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+
+render();
+// Für Tests/Fehlersuche
+window.__sb = { S, cfg, THEMES };
