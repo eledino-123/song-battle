@@ -1,15 +1,23 @@
-// Online-Verbindung zwischen den Handys über WebRTC (PeerJS).
-// Der Host ist die "Spielleitung": Alle verbinden sich direkt mit seinem Handy über den Raum-Code.
-// Es braucht keinen eigenen Server; zum Finden der Geräte wird der freie PeerJS-Vermittlungsdienst genutzt.
-const PREFIX = 'song-battle-game-';
+// Online-Verbindung über öffentliche MQTT-Relay-Server (WebSocket über TLS).
+// Kein direkter Handy-zu-Handy-Kanal: Das klappt auch im Mobilfunknetz und übersteht
+// kurze Unterbrechungen (App-Wechsel, Tab-Wechsel, Bildschirm aus). Alle verbinden automatisch neu.
+//
+// Pro Raum gibt es zwei Kanäle:
+//   <BASE>/<CODE>/state  – Spielstand vom Host, "retained": wer (neu) verbindet, bekommt sofort den letzten Stand
+//   <BASE>/<CODE>/up     – Nachrichten der Mitspieler an den Host (hello, pick, unpick, bye)
+const BASE = 'songbattle-eledino/v1';
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
-function peerOptions() {
-  // Für Tests/Eigenbetrieb: ?peer=localhost:9000 nutzt einen eigenen PeerJS-Server
-  const p = new URLSearchParams(location.search).get('peer');
-  if (!p) return { debug: 0 };
-  const [host, port] = p.split(':');
-  return { host, port: +port || 443, path: '/', secure: location.protocol === 'https:' && host !== 'localhost', debug: 0 };
+// Mehrere freie Server: Der Host nimmt den ersten, der antwortet. Mitspieler suchen den Raum auf allen.
+const DEFAULT_BROKERS = [
+  'wss://broker.emqx.io:8084/mqtt',
+  'wss://broker.hivemq.com:8884/mqtt',
+  'wss://test.mosquitto.org:8081/mqtt',
+];
+function brokers() {
+  // Für Tests/Eigenbetrieb: ?broker=ws://localhost:9001 (mehrere mit Komma getrennt)
+  const b = new URLSearchParams(location.search).get('broker');
+  return b ? b.split(',') : DEFAULT_BROKERS;
 }
 
 export function makeCode() {
@@ -18,64 +26,114 @@ export function makeCode() {
   return c;
 }
 export const cleanCode = s => (s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
+const topic = (code, t) => `${BASE}/${code}/${t}`;
 
-function openPeer(id) {
-  return new Promise((resolve, reject) => {
-    const peer = id ? new window.Peer(id, peerOptions()) : new window.Peer(peerOptions());
-    const t = setTimeout(() => { peer.destroy(); reject(new Error('Keine Verbindung zum Vermittlungsdienst.')); }, 12000);
-    peer.on('open', () => { clearTimeout(t); resolve(peer); });
-    peer.on('error', e => { clearTimeout(t); reject(e); });
+function connect(url, opts = {}) {
+  return window.mqtt.connect(url, {
+    protocolVersion: 4,
+    clean: true,
+    keepalive: 10,
+    reconnectPeriod: 1500,
+    connectTimeout: 8000,
+    clientId: 'sb_' + Math.random().toString(16).slice(2, 14),
+    ...opts,
   });
 }
 
-/** Host: öffnet einen Raum. handlers: { message(connId, msg), leave(connId) } */
-export async function hostRoom(handlers) {
-  let peer, code;
-  for (let i = 0; i < 5 && !peer; i++) {
-    code = makeCode();
-    try { peer = await openPeer(PREFIX + code); }
-    catch (e) { if (e.type !== 'unavailable-id') throw e; }
-  }
-  if (!peer) throw new Error('Kein freier Raum-Code gefunden.');
-  const conns = new Map();
-  peer.on('connection', conn => {
-    conn.on('open', () => conns.set(conn.connectionId, conn));
-    conn.on('data', msg => handlers.message(conn.connectionId, msg));
-    const gone = () => { if (conns.delete(conn.connectionId)) handlers.leave(conn.connectionId); };
-    conn.on('close', gone);
-    conn.on('error', gone);
-  });
-  // Verbindung zum Vermittler verloren (z. B. Handy kurz gesperrt) → still neu verbinden
-  peer.on('disconnected', () => { try { peer.reconnect(); } catch {} });
-  peer.on('error', e => console.warn('peer', e.type, e));
-  return {
-    code,
-    send(connId, msg) { const c = conns.get(connId); if (c?.open) c.send(msg); },
-    broadcast(fn) { for (const [id, c] of conns) if (c.open) c.send(typeof fn === 'function' ? fn(id) : fn); },
-    close() { for (const c of conns.values()) c.close(); peer.destroy(); },
+function watch(client, onStatus) {
+  client.on('connect', () => onStatus?.('online'));
+  client.on('reconnect', () => onStatus?.('reconnecting'));
+  client.on('offline', () => onStatus?.('offline'));
+  client.on('error', e => console.warn('mqtt', e?.message || e));
+  // Handy kommt aus dem Hintergrund zurück → sofort neu verbinden statt auf den Timer zu warten
+  const vis = () => {
+    if (client.connected) onStatus?.('online');
+    if (document.visibilityState === 'visible' && !client.connected && !client.disconnecting && !client.disconnected) {
+      try { client.reconnect(); } catch {}
+    }
+  };
+  const off = () => onStatus?.('offline');
+  document.addEventListener('visibilitychange', vis);
+  window.addEventListener('online', vis);
+  window.addEventListener('offline', off);
+  return () => {
+    document.removeEventListener('visibilitychange', vis);
+    window.removeEventListener('online', vis);
+    window.removeEventListener('offline', off);
   };
 }
 
-/** Mitspieler: verbindet sich mit dem Raum. handlers: { message(msg), close() } */
-export async function joinRoom(code, handlers) {
-  const peer = await openPeer();
-  const conn = peer.connect(PREFIX + code, { reliable: true, serialization: 'json' });
-  await new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error('Raum nicht gefunden. Code richtig?')), 12000);
-    conn.on('open', () => { clearTimeout(t); resolve(); });
-    peer.on('error', e => {
-      clearTimeout(t);
-      reject(e.type === 'peer-unavailable' ? new Error('Raum nicht gefunden. Code richtig?') : e);
+/** Host: öffnet einen Raum (oder übernimmt ihn nach einem Neuladen wieder, wenn `code` gesetzt ist). */
+export async function hostRoom({ code, message, status }) {
+  code = code || makeCode();
+  const clients = brokers().map(u => connect(u));
+  const client = await new Promise((resolve, reject) => {
+    let done = false;
+    const t = setTimeout(() => { if (done) return; done = true; clients.forEach(c => c.end(true)); reject(new Error('Keine Verbindung zum Spielserver. Ist Internet da?')); }, 12000);
+    clients.forEach(c => c.once('connect', () => {
+      if (done) return;
+      done = true; clearTimeout(t);
+      clients.forEach(o => { if (o !== c) o.end(true); });
+      resolve(c);
+    }));
+  });
+  const unwatch = watch(client, status);
+  client.subscribe(topic(code, 'up'), { qos: 1 });
+  client.on('message', (t, buf) => {
+    if (t !== topic(code, 'up')) return;
+    let msg; try { msg = JSON.parse(buf.toString()); } catch { return; }
+    message(msg);
+  });
+  return {
+    code,
+    publish(game) {
+      client.publish(topic(code, 'state'), JSON.stringify(game), { qos: 1, retain: true });
+    },
+    close() {
+      unwatch();
+      // Raum als beendet markieren (bleibt als kleine Nachricht liegen, damit Nachzügler es sehen)
+      client.publish(topic(code, 'state'), JSON.stringify({ closed: true, ts: Date.now() }), { qos: 1, retain: true }, () => client.end());
+      setTimeout(() => client.end(true), 1500);
+    },
+  };
+}
+
+/** Mitspieler: sucht den Raum auf allen Servern und bleibt mit dem verbunden, auf dem er liegt. */
+export async function joinRoom(code, { id, state, status }) {
+  const will = { topic: topic(code, 'up'), payload: JSON.stringify({ t: 'bye', id, will: true }), qos: 1, retain: false };
+  const clients = brokers().map(u => connect(u, { will }));
+  const client = await new Promise((resolve, reject) => {
+    let done = false;
+    const finish = (c, err, g) => {
+      if (done) return;
+      done = true; clearTimeout(t);
+      clients.forEach(o => { if (o !== c) o.end(true); });
+      if (err) { c?.end(true); reject(err); } else { resolve(c); state(g); }
+    };
+    const t = setTimeout(() => finish(null, new Error('Raum nicht gefunden. Code richtig, und hat der Host das Spiel offen?')), 10000);
+    clients.forEach(c => {
+      c.on('connect', () => c.subscribe(topic(code, 'state'), { qos: 1 }));
+      c.on('message', (tp, buf) => {
+        if (tp !== topic(code, 'state') || done) return;
+        let g; try { g = JSON.parse(buf.toString()); } catch { return; }
+        if (g.closed) return finish(c, new Error('Dieses Spiel wurde vom Host beendet.'));
+        finish(c, null, g);
+      });
     });
   });
-  let closed = false;
-  const end = () => { if (!closed) { closed = true; handlers.close(); } };
-  conn.on('data', msg => handlers.message(msg));
-  conn.on('close', end);
-  conn.on('error', end);
-  peer.on('disconnected', () => { try { peer.reconnect(); } catch {} });
+  const unwatch = watch(client, status);
+  client.removeAllListeners('message');
+  client.on('message', (tp, buf) => {
+    if (tp !== topic(code, 'state')) return;
+    let g; try { g = JSON.parse(buf.toString()); } catch { return; }
+    state(g);
+  });
   return {
-    send(msg) { if (conn.open) conn.send(msg); },
-    close() { closed = true; conn.close(); peer.destroy(); },
+    send(msg) { client.publish(topic(code, 'up'), JSON.stringify({ ...msg, id }), { qos: 1 }); },
+    close() {
+      unwatch();
+      client.publish(topic(code, 'up'), JSON.stringify({ t: 'bye', id }), { qos: 1 }, () => client.end());
+      setTimeout(() => client.end(true), 1500);
+    },
   };
 }

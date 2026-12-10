@@ -220,3 +220,5 @@ h2 { font: 800 22px/1.2 var(--display); margin: 0; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 .sticky .hint { display: block; width: fit-content; margin: 0 auto; padding: 10px 16px; border-radius: 999px; background: rgba(20,12,34,.92); border: 1px solid var(--line); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
+.connbar { position: fixed; left: 50%; top: calc(var(--safe-t) + 8px); z-index: 90; transform: translate(-50%, -150%); max-width: 92vw; padding: 9px 16px; border-radius: 999px; background: #ffb020; color: #1a1000; font-weight: 800; font-size: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.4); transition: transform .3s cubic-bezier(.2,.8,.2,1); pointer-events: none; white-space: nowrap; }
+.connbar.on { transform: translate(-50%, 0); }

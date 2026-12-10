@@ -39,13 +39,26 @@ const S = {
   role: null,       // 'host' | 'guest' | null
   net: null,
   game: null,
-  endsAt: 0,        // lokale Uhrzeit, wann die Wahlzeit endet
-  myPick: null,     // eigener Song (nur lokal bekannt, bis aufgedeckt wird)
+  conn: 'online',   // Verbindungsstatus: online | reconnecting | offline
+  clock: 0,         // Unterschied Host-Uhr ↔ eigene Uhr (ms)
+  myPick: null,     // eigener Song (bis aufgedeckt wird nur lokal + beim Host bekannt)
   results: [], query: '', searching: false, searchErr: '',
   screen: 'home', joinCode: '',
 };
 // Nur beim Host:
-const H = { picks: new Map(), conn2player: new Map(), timer: null };
+const H = { picks: new Map(), seen: new Map(), timer: null, beat: null };
+// Spiel überlebt ein Neuladen der Seite (z. B. wenn iOS den Tab im Hintergrund verwirft)
+const SKEY = KEY + '.session';
+const persist = () => {
+  try {
+    if (!S.role) return sessionStorage.removeItem(SKEY);
+    sessionStorage.setItem(SKEY, JSON.stringify(S.role === 'host'
+      ? { role: 'host', game: S.game, picks: [...H.picks], at: Date.now() }
+      : { role: 'guest', code: S.game?.code || S.joinCode, myPick: S.myPick, round: S.game?.round, at: Date.now() }));
+  } catch {}
+};
+const OFFLINE_AFTER = 30000; // so lange ohne Lebenszeichen gilt ein Spieler als offline
+const PING_EVERY = 8000;
 
 /* ================= Host-Logik ================= */
 function newGame(code) {
@@ -55,42 +68,71 @@ function newGame(code) {
     settings: { rounds: cfg.rounds, time: cfg.time },
     jury: cfg.apiKey ? 'ki' : 'app',
     round: 0, theme: null, usedThemes: [], suggestions: [],
-    results: [], revealIdx: 0, history: [],
+    results: [], revealIdx: 0, history: [], endsAt: 0, ts: Date.now(),
   };
 }
 
-function sync() {
+function sync(quiet) {
   const g = S.game;
-  const left = g.phase === 'pick' ? Math.max(0, S.endsAt - Date.now()) : 0;
-  // Songs erst nach der Wahl an alle schicken
-  S.net?.broadcast({ t: 'state', game: g, left });
-  render();
+  g.ts = Date.now();
+  S.net?.publish(g);
+  persist();
+  if (!quiet) render();
 }
 
-function hostMessage(connId, msg) {
+function hostMessage(msg) {
   const g = S.game;
-  if (!msg || typeof msg !== 'object') return;
+  if (!g || !msg || typeof msg !== 'object') return;
+  const id = String(msg.id || '').slice(0, 64);
+  if (!id || id === cfg.id) return;
+  let p = g.players.find(x => x.id === id);
+  if (msg.t === 'bye') {
+    H.seen.delete(id);
+    if (!p) return;
+    if (g.phase === 'lobby' && !msg.will) g.players = g.players.filter(x => x.id !== id);
+    else p.online = false;
+    sync();
+    hostCheckAllPicked();
+    return;
+  }
+  H.seen.set(id, Date.now());
   if (msg.t === 'hello') {
-    const id = String(msg.id || '').slice(0, 64);
-    if (!id) return;
     const name = String(msg.name || 'Gast').trim().slice(0, 16) || 'Gast';
     const avatar = AVATARS.includes(msg.avatar) ? msg.avatar : '😎';
-    let p = g.players.find(x => x.id === id);
+    let changed = false;
     if (!p) {
-      if (g.players.length >= 12) { S.net.send(connId, { t: 'error', msg: 'Der Raum ist voll (max. 12).' }); return; }
+      if (g.players.length >= 12) return;
+      changed = true;
       p = { id, name, avatar, score: 0, online: true, picked: false, last: 0 };
       g.players.push(p);
       if (g.phase !== 'lobby') toast(`${name} ist dazugekommen`);
+      buzz();
     }
+    changed = changed || p.name !== name || p.avatar !== avatar || !p.online;
     Object.assign(p, { name, avatar, online: true });
-    H.conn2player.set(connId, id);
-    sync();
+    if (changed) sync();
     return;
   }
-  const pid = H.conn2player.get(connId);
-  if (!pid) return;
-  if (msg.t === 'pick') hostSetPick(pid, msg.song);
-  if (msg.t === 'unpick') hostSetPick(pid, null);
+  if (!p) return;
+  if (!p.online) { p.online = true; sync(); }
+  if (msg.t === 'pick') hostSetPick(id, msg.song);
+  if (msg.t === 'unpick') hostSetPick(id, null);
+}
+
+// Läuft regelmäßig beim Host: Stand neu senden (Lebenszeichen), stille Spieler als offline markieren,
+// abgelaufene Wahlzeit prüfen (Timer laufen im Hintergrund nicht zuverlässig)
+function hostBeat() {
+  const g = S.game;
+  if (!g || S.role !== 'host') return;
+  let changed = false;
+  for (const p of g.players) {
+    if (p.id === cfg.id) continue;
+    const alive = Date.now() - (H.seen.get(p.id) || 0) < OFFLINE_AFTER;
+    if (p.online && !alive) { p.online = false; changed = true; }
+  }
+  if (g.phase === 'pick' && Date.now() > g.endsAt + 500) return hostJudge();
+  sync(!changed);
+  if (changed) hostCheckAllPicked();
 }
 
 function cleanSong(s) {
@@ -110,28 +152,19 @@ function hostSetPick(pid, song) {
   const p = g.players.find(x => x.id === pid);
   if (!p) return;
   song = song ? cleanSong(song) : null;
+  const before = H.picks.get(pid)?.id;
   if (song) H.picks.set(pid, song); else H.picks.delete(pid);
+  if (p.picked === !!song && before === song?.id) return; // doppelt angekommen
   p.picked = !!song;
-  const active = g.players.filter(x => x.online);
-  if (active.length && active.every(x => x.picked)) return hostJudge();
-  sync();
+  if (!hostCheckAllPicked()) sync();
 }
 
-function hostLeave(connId) {
-  const pid = H.conn2player.get(connId);
-  H.conn2player.delete(connId);
-  const p = S.game.players.find(x => x.id === pid);
-  if (!p) return;
-  if ([...H.conn2player.values()].includes(pid)) return; // noch anders verbunden
-  if (S.game.phase === 'lobby') S.game.players = S.game.players.filter(x => x.id !== pid);
-  else p.online = false;
-  sync();
-  // Wenn jetzt alle Übrigen gewählt haben, weiter
+function hostCheckAllPicked() {
   const g = S.game;
-  if (g.phase === 'pick') {
-    const active = g.players.filter(x => x.online);
-    if (active.length && active.every(x => x.picked)) hostJudge();
-  }
+  if (g?.phase !== 'pick') return false;
+  const active = g.players.filter(x => x.online);
+  if (active.length && active.every(x => x.picked)) { hostJudge(); return true; }
+  return false;
 }
 
 function hostThemePhase() {
@@ -157,7 +190,7 @@ function hostStartRound(themeText) {
   H.picks.clear();
   g.players.forEach(x => { x.picked = false; x.last = 0; });
   S.myPick = null; S.results = []; S.query = '';
-  S.endsAt = Date.now() + g.settings.time * 1000;
+  g.endsAt = Date.now() + g.settings.time * 1000;
   clearTimeout(H.timer);
   H.timer = setTimeout(hostJudge, g.settings.time * 1000 + 600);
   sync();
@@ -204,67 +237,114 @@ function hostRestart() {
   sync();
 }
 
+async function startHosting(saved) {
+  S.role = 'host';
+  S.net = await hostRoom({ code: saved?.game.code, message: hostMessage, status: setConn });
+  if (saved) {
+    S.game = saved.game;
+    H.picks = new Map(saved.picks || []);
+    S.myPick = H.picks.get(cfg.id) || null;
+    // Nach dem Neuladen bekommen alle 30 s Zeit, sich wieder zu melden
+    S.game.players.forEach(p => { if (p.id !== cfg.id) H.seen.set(p.id, Date.now()); });
+    if (S.game.phase === 'judging') { S.game.phase = 'pick'; S.game.endsAt = 0; }
+  } else {
+    S.game = newGame(S.net.code);
+  }
+  clearInterval(H.beat);
+  H.beat = setInterval(hostBeat, PING_EVERY);
+  history.replaceState(null, '', location.pathname + location.search.replace(/([?&])code=[^&]*&?/, '$1').replace(/[?&]$/, ''));
+  sync();
+  if (S.game.phase === 'pick') hostBeat();
+}
+
 async function createGame() {
   if (!ensureName()) return;
   setBusy('Raum wird erstellt…');
-  try {
-    S.role = 'host';
-    S.net = await hostRoom({ message: hostMessage, leave: hostLeave });
-    S.game = newGame(S.net.code);
-    history.replaceState(null, '', location.pathname + location.search.replace(/([?&])code=[^&]*&?/, '$1').replace(/[?&]$/, ''));
-    sync();
-  } catch (e) {
-    S.role = null;
+  try { await startHosting(null); }
+  catch (e) {
+    S.role = null; S.net = null;
     setBusy(null);
-    toast('Fehler: ' + (e.message || e.type || e));
+    toast('Fehler: ' + (e.message || e));
   }
 }
 
 /* ================= Gast-Logik ================= */
-async function join(codeRaw) {
-  if (!ensureName()) return;
+let guestPing = null, lastHello = 0, lastPickSent = 0;
+async function join(codeRaw, saved) {
+  if (!saved && !ensureName()) return;
   const code = cleanCode(codeRaw);
   if (code.length !== 5) { toast('Der Code hat 5 Zeichen.'); return; }
-  setBusy('Verbinde mit Raum ' + code + '…');
+  S.joinCode = code;
+  setBusy('Suche Raum ' + code + '…');
   try {
     S.role = 'guest';
-    S.net = await joinRoom(code, {
-      message: guestMessage,
-      close: () => { if (S.role === 'guest') { leave(); toast('Verbindung zum Host verloren.'); } },
-    });
-    S.net.send({ t: 'hello', id: cfg.id, name: cfg.name, avatar: cfg.avatar });
+    if (saved?.myPick) S.myPick = saved.myPick;
+    S.net = await joinRoom(code, { id: cfg.id, state: guestState, status: setConn });
+    hello(true);
+    clearInterval(guestPing);
+    guestPing = setInterval(() => hello(true), PING_EVERY);
+    persist();
   } catch (e) {
-    S.role = null; S.net = null;
+    S.role = null; S.net = null; S.game = null;
+    persist();
     setBusy(null);
     toast(e.message || 'Beitreten fehlgeschlagen.');
   }
 }
 
-function guestMessage(msg) {
-  if (msg?.t === 'error') { toast(msg.msg); return; }
-  if (msg?.t !== 'state') return;
+function hello(force) {
+  if (S.role !== 'guest' || !S.net) return;
+  if (!force && Date.now() - lastHello < 2500) return;
+  lastHello = Date.now();
+  S.net.send({ t: 'hello', name: cfg.name, avatar: cfg.avatar });
+}
+
+function guestState(g) {
+  if (S.role !== 'guest') return;
+  if (g.closed) { leave(); toast('Der Host hat das Spiel beendet.'); return; }
   const prev = S.game;
-  S.game = msg.game;
-  if (msg.game.phase === 'pick') S.endsAt = Date.now() + msg.left;
-  if (msg.game.phase === 'pick' && (!prev || prev.phase !== 'pick' || prev.round !== msg.game.round)) {
+  if (prev && g.ts && prev.ts && g.ts < prev.ts) return; // veraltete Nachricht
+  S.game = g;
+  // Uhrzeit-Unterschied grob schätzen (nur große Abweichungen zählen)
+  if (g.ts) { const d = Date.now() - g.ts; if (Math.abs(d) > 3000) S.clock = d; }
+  if (g.phase === 'pick' && prev && (prev.phase !== 'pick' || prev.round !== g.round)) {
     S.myPick = null; S.results = []; S.query = '';
   }
+  const mine = g.players.find(p => p.id === cfg.id);
+  // Selbstheilung: Host kennt mich nicht (mehr) → melden; meine Wahl kam nicht an → nochmal schicken
+  if (!mine || !mine.online) hello();
+  if (g.phase === 'pick' && S.myPick && mine && !mine.picked && Date.now() - lastPickSent > 2500) {
+    lastPickSent = Date.now();
+    S.net.send({ t: 'pick', song: S.myPick });
+  }
+  persist();
   render();
 }
 
 function sendPick(song) {
   S.myPick = song;
   buzz(25);
+  persist();
   if (S.role === 'host') hostSetPick(cfg.id, song);
-  else { S.net.send(song ? { t: 'pick', song } : { t: 'unpick' }); render(); }
+  else { lastPickSent = Date.now(); S.net.send(song ? { t: 'pick', song } : { t: 'unpick' }); render(); }
+}
+
+function setConn(st) {
+  if (S.conn === st) return;
+  S.conn = st;
+  updateConnBanner();
+  // Wieder online: sofort Lebenszeichen und aktuellen Stand schicken
+  if (st === 'online') { if (S.role === 'guest') hello(true); if (S.role === 'host' && S.game) sync(true); }
 }
 
 function leave() {
   try { S.net?.close(); } catch {}
-  clearTimeout(H.timer);
+  clearTimeout(H.timer); clearInterval(H.beat); clearInterval(guestPing);
   player.stop();
-  Object.assign(S, { role: null, net: null, game: null, myPick: null, screen: 'home' });
-  H.picks.clear(); H.conn2player.clear();
+  Object.assign(S, { role: null, net: null, game: null, myPick: null, screen: 'home', conn: 'online' });
+  H.picks.clear(); H.seen.clear();
+  persist();
+  updateConnBanner();
   render();
 }
 
@@ -574,9 +654,13 @@ function render() {
 }
 
 function tick() {
+  updateConnBanner();
+  // Host-Seite: Zeit abgelaufen, aber setTimeout wurde im Hintergrund verschluckt
+  if (S.role === 'host' && S.game?.phase === 'pick' && S.game.endsAt && Date.now() > S.game.endsAt + 800) hostJudge();
   const el = $('#timer');
   if (!el || S.game?.phase !== 'pick') return;
-  const left = Math.max(0, S.endsAt - Date.now());
+  const endsAt = S.game.endsAt + (S.role === 'guest' ? S.clock : 0);
+  const left = Math.max(0, endsAt - Date.now());
   const s = Math.ceil(left / 1000);
   el.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   el.classList.toggle('hurry', s <= 10);
@@ -584,6 +668,18 @@ function tick() {
   if (bar) bar.style.width = (left / (S.game.settings.time * 1000) * 100) + '%';
 }
 setInterval(tick, 250);
+
+// Hinweis-Leiste oben, wenn die Verbindung hakt oder der Host gerade weg ist
+const banner = document.createElement('div');
+banner.className = 'connbar';
+document.body.appendChild(banner);
+function updateConnBanner() {
+  let msg = '';
+  if (S.role && S.conn !== 'online') msg = '📡 Verbindung weg – verbinde neu…';
+  else if (S.role === 'guest' && S.game?.ts && Date.now() - S.clock - S.game.ts > 25000) msg = '⏳ Host ist gerade nicht erreichbar – warte…';
+  if (banner.textContent !== msg) banner.textContent = msg;
+  banner.classList.toggle('on', !!msg);
+}
 
 player.on(() => {
   document.querySelectorAll('[data-play]').forEach(b => {
@@ -645,8 +741,8 @@ function inviteLink() {
   u.search = '';
   u.hash = '';
   u.searchParams.set('code', S.game.code);
-  const peer = new URLSearchParams(location.search).get('peer');
-  if (peer) u.searchParams.set('peer', peer);
+  const broker = new URLSearchParams(location.search).get('broker');
+  if (broker) u.searchParams.set('broker', broker);
   return u.toString();
 }
 async function copy(text, msg) {
@@ -725,5 +821,20 @@ window.addEventListener('beforeunload', e => {
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
 render();
+
+// Nach dem Neuladen (oder wenn iOS den Tab verworfen hat) automatisch ins laufende Spiel zurück
+(async () => {
+  let saved = null;
+  try { saved = JSON.parse(sessionStorage.getItem(SKEY) || 'null'); } catch {}
+  if (!saved || Date.now() - saved.at > 6 * 3600e3) return;
+  await new Promise(r => window.mqtt ? r() : window.addEventListener('load', r, { once: true }));
+  if (saved.role === 'host' && saved.game?.code) {
+    setBusy('Spiel wird wiederhergestellt…');
+    try { await startHosting(saved); }
+    catch (e) { S.role = null; S.net = null; setBusy(null); toast('Wiederherstellen fehlgeschlagen: ' + e.message); }
+  } else if (saved.role === 'guest' && saved.code) {
+    join(saved.code, saved);
+  }
+})();
 // Für Tests/Fehlersuche
 window.__sb = { S, cfg, THEMES };

@@ -19,18 +19,18 @@ Online-Partyspiel als Web-App (PWA) im Hochformat. Läuft im Browser und lässt 
 ## Technik
 
 - **Songs**: die offene iTunes Search API (kein Login, kein Key). Sie deckt den Apple-Music-Katalog ab, mit Cover und Hörprobe.
-- **Online**: WebRTC über [PeerJS](https://peerjs.com). Das Handy des Hosts leitet das Spiel, alle verbinden sich direkt damit. Zum Finden der Geräte dient der freie PeerJS-Vermittlungsdienst. Ein eigener Server ist nicht nötig. Schließt der Host die App, endet das Spiel.
+- **Online**: Die Handys tauschen den Spielstand über freie öffentliche MQTT-Server aus (EMQX, HiveMQ, Mosquitto; verschlüsselte WebSockets). Der Host nimmt den ersten Server, der antwortet. Mitspieler suchen den Raum auf allen. Bricht die Verbindung ab (App-Wechsel, Bildschirm aus, Funkloch), verbinden sich alle automatisch neu. Auch nach einem Neuladen der Seite landet man wieder im laufenden Spiel. Ein eigener Server ist nicht nötig. Hinweis: Die Server sind öffentlich, wer den Raum-Code kennt, könnte mitlesen (Namen und Songs). Für ein Partyspiel ist das unkritisch.
 - **Hosting**: GitHub Pages, ohne Build-Schritt. Jeder Push auf `main` veröffentlicht die App über `.github/workflows/deploy.yml`.
 
 ```
 index.html             App-Hülle
 css/app.css            Design (dunkel, Neon, Hochformat)
 js/app.js              Ansichten, Spielablauf, Host-Logik
-js/net.js              Raum-Code, Verbindungen (PeerJS)
+js/net.js              Raum-Code, Verbindungen (MQTT)
 js/music.js            Apple-Music-Suche + Hörproben-Player
 js/judge.js            App-Jury + KI-Jury (Claude)
 js/themes.js           Themenliste und Themen-Profile
-vendor/                PeerJS und Anthropic-SDK (für den Browser gebündelt)
+vendor/                MQTT.js und Anthropic-SDK (für den Browser gebündelt)
 ```
 
 ## Veröffentlichen
@@ -41,4 +41,4 @@ vendor/                PeerJS und Anthropic-SDK (für den Browser gebündelt)
 
 Hinweis: GitHub Pages ist für **private** Repositories nur mit GitHub Pro verfügbar. Mit dem kostenlosen Konto das Repository unter *Settings → General → Danger Zone* auf **public** stellen.
 
-Testen mit eigenem PeerJS-Server: `?peer=host:port` an die URL hängen.
+Testen mit eigenem MQTT-Server: `?broker=ws://localhost:9001/mqtt` an die URL hängen.
