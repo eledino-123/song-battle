@@ -196,31 +196,104 @@ export function hookFrom(audio, len = 10) {
   return Math.max(0, at * step - 0.5); // halbe Sekunde vorher einsteigen, damit der Einsatz nicht abgeschnitten ist
 }
 
-/* ---------- Soundeffekt für Übergänge (Whoosh) ---------- */
+/* ---------- Web Audio (für echte Übergänge, auch auf dem iPhone) ---------- */
 let actx = null;
 function audioCtx() {
   const C = window.AudioContext || window.webkitAudioContext;
   if (!C) return null;
-  if (!actx) actx = new C();
+  if (!actx) {
+    // iOS: Web Audio soll auch bei Stummschalter wie normale Musik laufen
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+    actx = new C();
+  }
   return actx;
 }
-// iOS erlaubt Web Audio erst nach einer Berührung
-['pointerdown', 'touchend', 'keydown'].forEach(ev => document.addEventListener(ev, () => { try { audioCtx()?.resume(); } catch {} }, { passive: true }));
-export function whoosh() {
+const unlock = () => { try { const c = audioCtx(); if (c && c.state !== 'running') c.resume(); } catch {} };
+['pointerdown', 'touchend', 'click', 'keydown'].forEach(ev => document.addEventListener(ev, unlock, { passive: true, capture: true }));
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') unlock(); });
+const ready = () => actx && actx.state === 'running';
+
+// Übergangs-Sound: Rauschen, das nach oben zieht (Riser), plus ein tiefer Schlag beim Wechsel
+export function whoosh(dur = 1.4) {
   const ctx = audioCtx();
   if (!ctx || ctx.state !== 'running') return;
-  const dur = 0.7, t0 = ctx.currentTime;
+  const t0 = ctx.currentTime;
   const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
   const d = buf.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   const src = ctx.createBufferSource(); src.buffer = buf;
-  const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.2;
-  f.frequency.setValueAtTime(250, t0); f.frequency.exponentialRampToValueAtTime(4000, t0 + dur * 0.75);
+  const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.4;
+  f.frequency.setValueAtTime(300, t0); f.frequency.exponentialRampToValueAtTime(6000, t0 + dur * 0.8);
   const g = ctx.createGain();
-  g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.35, t0 + dur * 0.55); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.5, t0 + dur * 0.75); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
   src.connect(f).connect(g).connect(ctx.destination);
   src.start(t0); src.stop(t0 + dur);
+  // Bass-Schlag am Ende des Risers
+  const o = ctx.createOscillator(), og = ctx.createGain(), tb = t0 + dur * 0.78;
+  o.type = 'sine'; o.frequency.setValueAtTime(120, tb); o.frequency.exponentialRampToValueAtTime(40, tb + 0.4);
+  og.gain.setValueAtTime(0.0001, t0); og.gain.setValueAtTime(0.0001, tb); og.gain.exponentialRampToValueAtTime(0.7, tb + 0.02); og.gain.exponentialRampToValueAtTime(0.0001, tb + 0.5);
+  o.connect(og).connect(ctx.destination);
+  o.start(tb); o.stop(tb + 0.55);
 }
+
+// Hörproben komplett laden, damit sie überblendet werden können (braucht CORS beim Musik-Server)
+const decoded = new Map();
+export function preload(url) {
+  if (!url) return Promise.resolve(null);
+  if (decoded.has(url)) return decoded.get(url);
+  const p = (async () => {
+    const ctx = audioCtx();
+    if (!ctx) return null;
+    try {
+      const res = await fetch(url, { mode: 'cors' });
+      if (!res.ok) return null;
+      const buf = await res.arrayBuffer();
+      return await new Promise((ok, no) => { const r = ctx.decodeAudioData(buf, ok, no); if (r?.catch) r.catch(no); });
+    } catch { return null; }
+  })();
+  decoded.set(url, p);
+  return p;
+}
+
+// DJ-Deck: spielt Songs über Web Audio und überblendet zwischen ihnen (Crossfade)
+let deckCur = null; // { url, src, gain }
+function deckFade(node, to, ms) {
+  const g = node.gain.gain, t0 = actx.currentTime;
+  g.cancelScheduledValues(t0);
+  g.setValueAtTime(g.value, t0);
+  g.linearRampToValueAtTime(to, t0 + ms / 1000);
+}
+export const deck = {
+  get url() { return deckCur?.url || null; },
+  // true = läuft über das Deck; false = Deck nicht verfügbar (dann normaler Player)
+  async play(song, { at = 0, fade = 0 } = {}) {
+    if (!song?.preview) return false;
+    const buf = await Promise.race([preload(song.preview), new Promise(r => setTimeout(() => r(null), 2500))]);
+    if (!buf || !ready()) return false;
+    audio.pause();
+    const old = deckCur;
+    const gain = actx.createGain();
+    gain.gain.value = fade ? 0.0001 : 1;
+    const src = actx.createBufferSource();
+    src.buffer = buf;
+    src.connect(gain).connect(actx.destination);
+    src.start(0, Math.min(at, Math.max(0, buf.duration - 1)));
+    deckCur = { url: song.preview, src, gain };
+    if (fade) deckFade(deckCur, 1, fade);
+    if (old) { deckFade(old, 0.0001, Math.max(fade, 60)); setTimeout(() => { try { old.src.stop(); } catch {} }, Math.max(fade, 60) + 50); }
+    current = song.preview; emit();
+    return true;
+  },
+  fadeOut(ms = 1200) {
+    const old = deckCur;
+    if (!old) return;
+    deckCur = null;
+    deckFade(old, 0.0001, ms);
+    setTimeout(() => { try { old.src.stop(); } catch {} }, ms + 50);
+    current = null; emit();
+  },
+  stop() { if (deckCur) { try { deckCur.src.stop(); } catch {} deckCur = null; current = null; emit(); } },
+};
 
 // Ein Audio-Player für die ganze App, damit nie zwei Hörproben gleichzeitig laufen
 const audio = new Audio();
@@ -229,6 +302,7 @@ let current = null, fadeT = null;
 const listeners = new Set();
 function load(song, at = 0) {
   clearInterval(fadeT);
+  deck.stop();
   current = song.preview;
   if (audio.src !== song.preview) audio.src = song.preview;
   audio.volume = 1;
@@ -242,6 +316,7 @@ export const player = {
   // Antippen: an/aus. Startet an der besten Stelle, falls bekannt.
   play(song) {
     if (!song?.preview) return;
+    if (current === song.preview && deck.url === song.preview) { deck.stop(); return; }
     if (current === song.preview && !audio.paused) { audio.pause(); emit(); return; }
     load(song, song.hook || 0);
   },
@@ -261,13 +336,13 @@ export const player = {
       if (i >= steps) { clearInterval(fadeT); audio.pause(); try { audio.volume = 1; } catch {} emit(); }
     }, ms / steps);
   },
-  stop() { clearInterval(fadeT); audio.pause(); current = null; emit(); },
-  playing(preview) { return current === preview && !audio.paused; },
+  stop() { clearInterval(fadeT); audio.pause(); deck.stop(); current = null; emit(); },
+  playing(preview) { return current === preview && (!audio.paused || deck.url === preview); },
   on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
   get progress() { return audio.duration ? audio.currentTime / audio.duration : 0; },
-  get time() { return audio.currentTime; },
+  get time() { return deck.url ? -1 : audio.currentTime; },
 };
 function emit() { listeners.forEach(f => f()); }
-audio.addEventListener('ended', () => { current = null; emit(); });
+audio.addEventListener('ended', () => { if (!deck.url) current = null; emit(); });
 audio.addEventListener('pause', emit);
 audio.addEventListener('play', emit);

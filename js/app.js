@@ -1,5 +1,5 @@
 import { THEMES, randomTheme, themeProfile } from './themes.js';
-import { searchSongs, enrichSong, findCover, coverFor, findHook, whoosh, player, STORES } from './music.js';
+import { searchSongs, enrichSong, findCover, coverFor, findHook, whoosh, preload, deck, player, STORES } from './music.js';
 import { judge, LANG_NAMES } from './judge.js';
 import { hostRoom, joinRoom, cleanCode } from './net.js';
 import { CHANGELOG, WELCOME } from './changelog.js';
@@ -9,7 +9,7 @@ const KEY = 'songbattle.v1';
 const AVATARS = ['😎', '🦁', '🐺', '🦊', '🐸', '👽', '🤖', '👑', '🔥', '💀', '🐉', '🦈', '🥷', '🧛', '🐼', '🦄', '🎧', '🍕'];
 const cfg = Object.assign({
   name: '', avatar: AVATARS[Math.floor(Math.random() * AVATARS.length)],
-  store: 'DE', apiKey: '', rounds: 5, time: 90, themeMode: 'choose', mode: 'rounds', target: 5, mute: false, recent: [],
+  store: 'DE', apiKey: '', rounds: 5, time: 90, themeMode: 'choose', mode: 'rounds', target: 5, mute: false, transition: true, recent: [],
 }, JSON.parse(localStorage.getItem(KEY) || '{}'));
 // Spieler-ID pro Tab: so kann man zum Testen in zwei Tabs gegeneinander spielen.
 // Sie überlebt ein Neuladen, damit man nach einem Reload wieder im selben Spiel landet.
@@ -65,6 +65,7 @@ const persist = () => {
 };
 const SLOT_STOPS = [1700, 2400, 3100]; // wann die drei Walzen der Themen-Maschine stehen bleiben (ms)
 const LISTEN_MS = 10000;   // so lange läuft jeder Song in der Hörrunde
+const XFADE_MS = 2200;    // Überblendung zwischen zwei Songs (wenn „Übergang“ an ist)
 const OFFLINE_AFTER = 45000; // so lange ohne Lebenszeichen gilt ein Spieler als offline
 const PING_EVERY = 8000;
 
@@ -540,6 +541,10 @@ function vSettings() {
       <input id="apikey" type="password" autocomplete="off" placeholder="Anthropic-API-Key: sk-ant-…" value="${esc(cfg.apiKey)}">
       <p class="hint">Mit Key bewertet Claude die Songs mit echtem Musikwissen und schreibt Kommentare. Ohne Key bewertet die eingebaute App-Jury nach Genre, Titel, Sprache, Erscheinungsjahr und Bauchgefühl. Der Key bleibt nur auf diesem Gerät und wird direkt an Anthropic geschickt. Jede Bewertung kostet ein paar Cent.</p>
     </div>
+    <div class="card">
+      <p class="lbl">Hörrunde</p>
+      <button class="srow" data-act="settransition"><span>🔀</span><div><b>Übergang zwischen den Songs</b><small>Überblenden wie ein DJ, mit Riser-Sound und Animation</small></div><i class="sw ${cfg.transition ? 'on' : ''}"></i></button>
+    </div>
     <button class="btn primary" data-act="savesettings">Speichern</button>
     <div class="card">
       <p class="lbl">App</p>
@@ -683,7 +688,7 @@ function vListen() {
   const p = g.players.find(x => x.id === it.playerId) || { name: '?', avatar: '❓' };
   const last = L.idx >= L.list.length - 1;
   return `
-  <section class="screen listen">
+  <section class="screen listen ${cfg.transition ? 'fx' : ''}">
     <div class="themehead small"><div class="th-top">${roundBadge(g)}<span class="jbadge">🎧 Hörrunde</span></div>
       <div class="th-title"><span>${esc(g.theme.e)}</span>${esc(g.theme.t)}</div>${g.theme.d ? `<p class="tdesc">${esc(g.theme.d)}</p>` : ''}</div>
     <div class="ldots">${L.list.map((_, i) => `<i class="${i < L.idx ? 'done' : i === L.idx ? 'on' : ''}"></i>`).join('')}</div>
@@ -698,6 +703,7 @@ function vListen() {
     <p class="hint center">🤔 Diskutiert: Wer holt sich die Runde?</p>
     <div class="row2">
       <button class="btn" data-act="mute">${cfg.mute ? '🔇 Ton aus' : '🔊 Ton an'}</button>
+      <button class="btn" data-act="transition">${cfg.transition ? '🔀 Übergang an' : '⏹ Übergang aus'}</button>
       ${it.song.preview ? `<button class="btn" data-act="replay">↺ Nochmal</button>` : ''}
     </div>
     ${isHost() ? `<div class="sticky"><button class="btn primary big" data-act="listennext">${last ? '🏆 Zum Urteil der Jury' : '⏭ Nächster Song'}</button></div>` : ''}
@@ -860,6 +866,20 @@ function vFinal() {
   </section>`;
 }
 
+/* ================= Musik in Hörrunde & Aufdecken ================= */
+// Spielt einen Song ab der besten Stelle: mit Übergang über das DJ-Deck (Überblendung), sonst normal
+async function playSong(song, fade) {
+  if (!song?.preview || cfg.mute) return;
+  const ok = await deck.play(song, { at: song.hook || 0, fade: cfg.transition ? fade : 0 });
+  if (!ok) player.start(song);
+}
+function playListen(it, fade, withFx) {
+  if (cfg.mute) { player.stop(); return; }
+  if (cfg.transition && withFx) whoosh(1.2);
+  if (!it?.song.preview) { if (cfg.transition) deck.fadeOut(800); else player.stop(); return; }
+  playSong(it.song, fade);
+}
+
 /* ================= Rendern ================= */
 let lastKey = '';
 function render() {
@@ -881,22 +901,22 @@ function render() {
     }
     html = ({ lobby: vLobby, theme: vTheme, pick: vPick, listen: vListen, judging: vJudging, reveal: vReveal, final: vFinal })[g.phase]();
     if (g.phase === 'listen' && S.lastListened !== key) {
-      // Übergang: alter Song wird leiser, Whoosh, dann der nächste Song ab seiner besten Stelle
       const first = !S.lastListened || !S.lastListened.startsWith('listen' + g.round + ':');
       S.lastListened = key;
+      if (first) g.listen.list.forEach(x => preload(x.song.preview)); // alle Songs vorladen für die Überblendung
       const it = g.listen.list[g.listen.idx];
-      player.fadeOut(first ? 200 : 450);
-      if (!cfg.mute) setTimeout(whoosh, first ? 0 : 150);
-      if (it?.song.preview && !cfg.mute) setTimeout(() => player.start(it.song), first ? 450 : 700);
+      // Läuft dieser Song durch die Überblendung schon? Dann nicht neu starten.
+      if (S.xfadeTo !== key) playListen(it, first ? 600 : 900, !first);
+      S.xfadeTo = null;
     }
     // Aufdecken: Hörprobe des neuen Songs automatisch abspielen
     if (g.phase === 'reveal' && g.revealIdx > 0 && S.lastRevealed !== g.round + ':' + g.revealIdx) {
       S.lastRevealed = g.round + ':' + g.revealIdx;
       const r = g.results[g.revealIdx - 1];
-      if (r?.song.preview) setTimeout(() => player.start(r.song), 300);
+      if (r?.song.preview && !cfg.mute) setTimeout(() => playSong(r.song, cfg.transition ? 500 : 0), 300);
       buzz(r?.win ? [30, 60, 30] : 15);
     }
-    if (g.phase === 'judging' && player.current) player.fadeOut(800);
+    if (g.phase === 'judging' && player.current) { deck.fadeOut(cfg.transition ? 1500 : 100); player.fadeOut(800); }
     else if (!['reveal', 'pick', 'listen', 'judging'].includes(g.phase)) player.stop();
   }
   const scroll = key === lastKey ? window.scrollY : 0;
@@ -917,8 +937,17 @@ function tick() {
   if (lb && S.game?.listen) {
     const left = Math.max(0, S.game.listen.endsAt + (S.role === 'guest' ? S.clock : 0) - Date.now());
     lb.style.width = (100 - left / LISTEN_MS * 100) + '%';
-    if (left < 900 && left > 0 && !S.fading) { S.fading = true; player.fadeOut(800); }
-    if (left > 1500) S.fading = false;
+    const L = S.game.listen, nextKey = 'listen' + S.game.round + ':' + (L.idx + 1);
+    const card = $('.lcard');
+    if (card) card.classList.toggle('ending', cfg.transition && left < XFADE_MS && left > 0);
+    if (cfg.transition && !cfg.mute && left < XFADE_MS && left > 0 && S.xfadeFrom !== lastKey) {
+      // Übergang: der nächste Song blendet schon ein, während der aktuelle ausblendet
+      S.xfadeFrom = lastKey;
+      const next = L.list[L.idx + 1];
+      if (next) { S.xfadeTo = nextKey; whoosh(XFADE_MS / 1000); if (next.song.preview) playSong(next.song, XFADE_MS); else deck.fadeOut(XFADE_MS); }
+      else deck.fadeOut(XFADE_MS);
+    }
+    if (!cfg.transition && left < 300 && left > 0) player.fadeOut(200);
     $('#ltime').textContent = Math.ceil(left / 1000) + ' s';
   }
   const el = $('#timer');
@@ -1064,8 +1093,10 @@ app.addEventListener('click', e => {
     reroll: () => { if (S.game.phase === 'theme') hostSpin(); },
     jackpotgo: () => { if (S.game.phase === 'theme') hostStartRound(S.game.suggestions[0].t); },
     listennext: hostListenNext,
-    mute: () => { cfg.mute = !cfg.mute; save(); if (cfg.mute) player.stop(); else { const it = S.game?.listen?.list[S.game.listen.idx]; if (it) player.start(it.song); } a.textContent = cfg.mute ? '🔇 Ton aus' : '🔊 Ton an'; },
-    replay: () => { const it = S.game?.listen?.list[S.game.listen.idx]; if (it) player.start(it.song); },
+    mute: () => { cfg.mute = !cfg.mute; save(); if (cfg.mute) player.stop(); else { const it = S.game?.listen?.list[S.game.listen.idx]; if (it) playSong(it.song, 300); } a.textContent = cfg.mute ? '🔇 Ton aus' : '🔊 Ton an'; },
+    transition: () => { cfg.transition = !cfg.transition; save(); a.textContent = cfg.transition ? '🔀 Übergang an' : '⏹ Übergang aus'; a.closest('.listen')?.classList.toggle('fx', cfg.transition); toast(cfg.transition ? 'Übergang zwischen den Songs: an' : 'Übergang zwischen den Songs: aus'); },
+    settransition: () => { cfg.transition = !cfg.transition; save(); render(); },
+    replay: () => { const it = S.game?.listen?.list[S.game.listen.idx]; if (it) { cfg.mute = false; save(); playSong(it.song, 300); } },
     customtheme: () => { const v = $('#custom').value.trim(); if (v.length >= 3) hostStartRound(v); else toast('Thema ist zu kurz.'); },
     unpick: () => sendPick(null),
     next: hostNext,
@@ -1202,4 +1233,4 @@ if (window.BroadcastChannel) {
 }
 
 // Für Tests/Fehlersuche
-window.__sb = { S, cfg, THEMES, player };
+window.__sb = { S, cfg, THEMES, player, deck };

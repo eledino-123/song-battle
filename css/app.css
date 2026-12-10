@@ -332,6 +332,14 @@ img.cover { display: block; }
 .lost { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.4; color: rgba(246,242,255,.85); }
 .lost li { margin: 3px 0; }
 /* Hörrunde: Übergang zwischen den Songs */
-.lcard { animation: swapIn .6s cubic-bezier(.2,.8,.2,1); }
+.lcard { animation: none; transition: transform .4s, opacity .4s, filter .4s; }
+.listen.fx .lcard { animation: swapIn .7s cubic-bezier(.2,.8,.2,1); }
+.listen.fx .lcard.ending { transform: translateX(-30px) rotateY(18deg) scale(.94); opacity: .55; filter: blur(2px); transition: transform 2.2s ease-in, opacity 2.2s ease-in, filter 2.2s ease-in; }
 @keyframes swapIn { 0% { opacity: 0; transform: translateX(60px) rotateY(-25deg) scale(.92); filter: blur(6px); } 60% { filter: blur(0); } 100% { opacity: 1; transform: none; } }
 .listen .ldots i.on { animation: pulse 1s ease-in-out infinite; }
+
+.listen .row2 { grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); }
+.srow .sw { width: 46px; height: 28px; border-radius: 14px; background: var(--card-2); position: relative; flex: none; font-style: normal; }
+.srow .sw::after { content: ''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: left .2s; }
+.srow .sw.on { background: #1fae5b; }
+.srow .sw.on::after { left: 21px; }

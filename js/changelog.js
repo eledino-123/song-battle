@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    version: 10,
+    date: '2026-12-10',
+    title: 'Echter DJ-Übergang',
+    items: [
+      ['🎛️', 'Überblenden wie ein DJ', 'In der Hörrunde blendet der nächste Song schon ein, während der aktuelle ausblendet, mit Riser-Sound und Bass-Schlag. Funktioniert jetzt auch auf dem iPhone.'],
+      ['🔀', 'An- und ausschaltbar', 'Unter Einstellungen → Hörrunde oder direkt in der Hörrunde mit dem Knopf „Übergang an/aus“.'],
+    ],
+  },
+  {
     version: 9,
     date: '2026-12-10',
     title: 'Refrain, Übergänge & kein Rausfliegen',
