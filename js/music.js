@@ -164,6 +164,15 @@ export const player = {
     audio.play().catch(() => {}).finally(emit);
     emit();
   },
+  start(song) { // immer von vorne abspielen (kein Umschalten wie bei play)
+    if (!song?.preview) return;
+    current = song.preview;
+    if (audio.src !== song.preview) audio.src = song.preview;
+    try { audio.currentTime = 0; } catch {}
+    audio.volume = 1;
+    audio.play().catch(() => {}).finally(emit);
+    emit();
+  },
   stop() { audio.pause(); current = null; emit(); },
   playing(preview) { return current === preview && !audio.paused; },
   on(fn) { listeners.add(fn); return () => listeners.delete(fn); },

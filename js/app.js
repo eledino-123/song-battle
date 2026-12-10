@@ -1,6 +1,6 @@
 import { THEMES, randomTheme, themeProfile } from './themes.js';
 import { searchSongs, enrichSong, findCover, coverFor, player, STORES } from './music.js';
-import { judge } from './judge.js';
+import { judge, LANG_NAMES } from './judge.js';
 import { hostRoom, joinRoom, cleanCode } from './net.js';
 import { CHANGELOG, WELCOME } from './changelog.js';
 
@@ -9,7 +9,7 @@ const KEY = 'songbattle.v1';
 const AVATARS = ['😎', '🦁', '🐺', '🦊', '🐸', '👽', '🤖', '👑', '🔥', '💀', '🐉', '🦈', '🥷', '🧛', '🐼', '🦄', '🎧', '🍕'];
 const cfg = Object.assign({
   name: '', avatar: AVATARS[Math.floor(Math.random() * AVATARS.length)],
-  store: 'DE', apiKey: '', rounds: 5, time: 90,
+  store: 'DE', apiKey: '', rounds: 5, time: 90, themeMode: 'choose', mode: 'rounds', target: 5, mute: false, recent: [],
 }, JSON.parse(localStorage.getItem(KEY) || '{}'));
 // Spieler-ID pro Tab: so kann man zum Testen in zwei Tabs gegeneinander spielen.
 // Sie überlebt ein Neuladen, damit man nach einem Reload wieder im selben Spiel landet.
@@ -58,6 +58,8 @@ const persist = () => {
       : { role: 'guest', code: S.game?.code || S.joinCode, myPick: S.myPick, round: S.game?.round, at: Date.now() }));
   } catch {}
 };
+const SLOT_STOPS = [1700, 2400, 3100]; // wann die drei Walzen der Themen-Maschine stehen bleiben (ms)
+const LISTEN_MS = 10000;   // so lange läuft jeder Song in der Hörrunde
 const OFFLINE_AFTER = 30000; // so lange ohne Lebenszeichen gilt ein Spieler als offline
 const PING_EVERY = 8000;
 
@@ -65,8 +67,8 @@ const PING_EVERY = 8000;
 function newGame(code) {
   return {
     code, phase: 'lobby', hostId: cfg.id,
-    players: [{ id: cfg.id, name: cfg.name, avatar: cfg.avatar, score: 0, online: true, picked: false, last: 0 }],
-    settings: { rounds: cfg.rounds, time: cfg.time },
+    players: [{ id: cfg.id, name: cfg.name, avatar: cfg.avatar, score: 0, wins: 0, online: true, picked: false, last: 0 }],
+    settings: { rounds: cfg.rounds, time: cfg.time, themeMode: cfg.themeMode, mode: cfg.mode, target: cfg.target },
     jury: cfg.apiKey ? 'ki' : 'app',
     round: 0, theme: null, usedThemes: [], suggestions: [],
     results: [], revealIdx: 0, history: [], endsAt: 0, ts: Date.now(),
@@ -104,7 +106,7 @@ function hostMessage(msg) {
     if (!p) {
       if (g.players.length >= 12) return;
       changed = true;
-      p = { id, name, avatar, score: 0, online: true, picked: false, last: 0 };
+      p = { id, name, avatar, score: 0, wins: 0, online: true, picked: false, last: 0 };
       g.players.push(p);
       if (g.phase !== 'lobby') toast(`${name} ist dazugekommen`);
       buzz();
@@ -172,13 +174,31 @@ function hostThemePhase() {
   const g = S.game;
   g.round += 1;
   g.phase = 'theme';
+  hostSpin();
+}
+
+// Themen-Slotmaschine: 3 verschiedene Themen zur Wahl, oder im Zufallsmodus 3× dasselbe (Jackpot)
+function hostSpin() {
+  const g = S.game;
+  clearTimeout(H.timer);
+  const jackpot = g.settings.themeMode === 'random';
+  const avoid = [...g.usedThemes, ...(cfg.recent || [])];
   const sug = [];
-  while (sug.length < 3) {
-    const t = randomTheme([...g.usedThemes, ...sug.map(x => x.t)]);
+  while (sug.length < (jackpot ? 1 : 3)) {
+    const t = randomTheme([...avoid, ...sug.map(x => x.t)]);
     if (!sug.includes(t)) sug.push(t);
   }
   g.suggestions = sug.map(x => ({ t: x.t, e: x.e }));
+  g.slot = { id: Math.random().toString(36).slice(2, 8), at: Date.now(), jackpot };
   sync();
+  if (jackpot) hostJackpotTimer();
+}
+function hostJackpotTimer() {
+  const g = S.game;
+  clearTimeout(H.timer);
+  const wait = Math.max(0, g.slot.at + SLOT_STOPS[2] + 3200 - Date.now());
+  const id = g.slot.id;
+  H.timer = setTimeout(() => { if (S.game?.phase === 'theme' && S.game.slot?.id === id) hostStartRound(S.game.suggestions[0].t); }, wait);
 }
 
 function hostStartRound(themeText) {
@@ -186,6 +206,7 @@ function hostStartRound(themeText) {
   const p = themeProfile(themeText);
   g.theme = { t: p.t, e: p.e };
   g.usedThemes.push(p.t);
+  cfg.recent = [...(cfg.recent || []).filter(x => x !== p.t), p.t].slice(-90); save();
   g.phase = 'pick';
   g.results = []; g.revealIdx = 0;
   H.picks.clear();
@@ -197,27 +218,69 @@ function hostStartRound(themeText) {
   sync();
 }
 
-async function hostJudge() {
+function judgePicks() {
+  const g = S.game;
+  const picks = [...H.picks.entries()].map(([playerId, song]) => ({ playerId, song }));
+  const p = picks.length ? judge({ apiKey: cfg.apiKey, theme: g.theme.t, picks }) : Promise.resolve({ jury: 'app', results: [] });
+  return { picks, verdict: p.catch(() => ({ jury: 'app', results: [] })) };
+}
+
+// Zeit um oder alle fertig: erst die Hörrunde (jeder Song 10 s), dabei bewertet die Jury schon im Hintergrund
+function hostJudge() {
   const g = S.game;
   if (g.phase !== 'pick') return;
   clearTimeout(H.timer);
+  const { picks, verdict } = judgePicks();
+  H.verdict = verdict;
+  if (!picks.length) return hostVerdict();
+  const list = picks.map(x => ({ playerId: x.playerId, song: x.song })).sort(() => Math.random() - 0.5);
+  g.phase = 'listen';
+  g.listen = { list, idx: 0, endsAt: Date.now() + LISTEN_MS };
+  sync();
+  H.timer = setTimeout(hostListenNext, LISTEN_MS);
+}
+
+function hostListenNext() {
+  const g = S.game;
+  if (g?.phase !== 'listen') return;
+  clearTimeout(H.timer);
+  if (g.listen.idx < g.listen.list.length - 1) {
+    g.listen.idx += 1;
+    g.listen.endsAt = Date.now() + LISTEN_MS;
+    sync();
+    H.timer = setTimeout(hostListenNext, LISTEN_MS);
+  } else hostVerdict();
+}
+
+const isOver = g => g.settings.mode === 'wins'
+  ? (() => { const top = Math.max(0, ...g.players.map(p => p.wins || 0)); return top >= g.settings.target && g.players.filter(p => (p.wins || 0) === top).length === 1; })() || g.round >= 40
+  : g.round >= g.settings.rounds;
+
+async function hostVerdict() {
+  const g = S.game;
+  if (g.phase !== 'pick' && g.phase !== 'listen') return;
+  clearTimeout(H.timer);
+  const round = g.round;
   g.phase = 'judging';
   sync();
-  const picks = [...H.picks.entries()].map(([playerId, song]) => ({ playerId, song }));
-  let res = { jury: 'app', results: [] };
-  if (picks.length) res = await judge({ apiKey: cfg.apiKey, theme: g.theme.t, picks });
+  if (!H.verdict) H.verdict = judgePicks().verdict;
+  const res = await H.verdict;
+  H.verdict = null;
+  if (S.game !== g || g.round !== round || g.phase !== 'judging') return;
   g.jury = res.jury;
   // Aufsteigend sortiert: der Sieger wird zuletzt aufgedeckt
   g.results = res.results.sort((a, b) => a.score - b.score);
   const top = g.results.length ? g.results[g.results.length - 1].score : 0;
   for (const r of g.results) {
     const p = g.players.find(x => x.id === r.playerId);
-    if (p) { p.score += r.score; p.last = r.score; }
     r.win = r.score === top;
+    if (p) { p.score += r.score; p.last = r.score; if (r.win) p.wins = (p.wins || 0) + 1; }
+    if (!r.win) delete r.why; // ausführliche Begründung nur für den Sieger
   }
   const winners = g.results.filter(r => r.win).map(r => g.players.find(p => p.id === r.playerId)?.name).filter(Boolean);
   const best = g.results.filter(r => r.win).map(r => ({ title: r.song.title, artist: r.song.artist, art: r.song.art }));
   g.history.push({ theme: g.theme, winners, top, songs: best });
+  g.listen = null;
   g.phase = 'reveal';
   g.revealIdx = 0;
   sync();
@@ -227,15 +290,15 @@ function hostNext() {
   const g = S.game;
   buzz();
   if (g.phase === 'reveal' && g.revealIdx < g.results.length) { g.revealIdx += 1; return sync(); }
-  if (g.round >= g.settings.rounds) { g.phase = 'final'; return sync(); }
+  if (isOver(g)) { g.phase = 'final'; return sync(); }
   hostThemePhase();
 }
 
 function hostRestart() {
   const g = S.game;
-  Object.assign(g, { phase: 'lobby', round: 0, theme: null, usedThemes: [], results: [], revealIdx: 0, history: [] });
+  Object.assign(g, { phase: 'lobby', round: 0, theme: null, usedThemes: [], results: [], revealIdx: 0, history: [], listen: null, slot: null });
   g.players = g.players.filter(p => p.online);
-  g.players.forEach(p => { p.score = 0; p.last = 0; p.picked = false; });
+  g.players.forEach(p => { p.score = 0; p.wins = 0; p.last = 0; p.picked = false; });
   sync();
 }
 
@@ -248,7 +311,11 @@ async function startHosting(saved) {
     S.myPick = H.picks.get(cfg.id) || null;
     // Nach dem Neuladen bekommen alle 30 s Zeit, sich wieder zu melden
     S.game.players.forEach(p => { if (p.id !== cfg.id) H.seen.set(p.id, Date.now()); });
-    if (S.game.phase === 'judging') { S.game.phase = 'pick'; S.game.endsAt = 0; }
+    S.game.settings = { themeMode: 'choose', mode: 'rounds', target: 5, ...S.game.settings };
+    const ph = S.game.phase;
+    if (ph === 'judging') { S.game.phase = 'listen'; setTimeout(hostVerdict, 0); }
+    if (ph === 'listen') { H.verdict = judgePicks().verdict; H.timer = setTimeout(hostListenNext, Math.max(0, S.game.listen.endsAt - Date.now())); }
+    if (ph === 'theme' && S.game.slot?.jackpot) setTimeout(hostJackpotTimer, 0);
   } else {
     S.game = newGame(S.net.code);
   }
@@ -433,8 +500,9 @@ function vHome() {
         <li>Einer erstellt das Spiel und schickt den Code oder Einladungslink.</li>
         <li>Jede Runde gibt es ein Thema, z. B. <i>„Aggressiver Rap – maximale Aura“</i>.</li>
         <li>Alle suchen heimlich einen passenden Song aus dem ganzen Apple-Music-Katalog.</li>
-        <li>Die Jury bewertet jeden Song mit 0–100 Punkten. Die Songs werden nacheinander aufgedeckt, der beste zum Schluss.</li>
-        <li>Nach allen Runden gewinnt, wer die meisten Punkte hat.</li>
+        <li>Danach läuft jeder Song 10 Sekunden in der Hörrunde: diskutiert, wer gewinnt!</li>
+        <li>Die Jury bewertet jeden Song mit 0–100 Punkten. Die Songs werden nacheinander aufgedeckt, der beste zum Schluss, mit Begründung.</li>
+        <li>Gespielt wird auf feste Runden (meiste Punkte gewinnt) oder bis jemand zuerst z. B. 5 Runden gewonnen hat.</li>
       </ol>
     </details>
     <button class="link" data-act="settings">⚙︎ Einstellungen</button>
@@ -493,8 +561,15 @@ function vLobby() {
     </div>
     ${isHost() ? `
     <div class="card">
+      <p class="lbl">Themen</p>
+      <div class="seg" data-set="themeMode">${[['choose', '🎰 Host wählt aus 3'], ['random', '🎲 Komplett zufällig']].map(([v, l]) => `<button data-v="${v}" class="${g.settings.themeMode === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <p class="lbl">Spielmodus</p>
+      <div class="seg" data-set="mode">${[['rounds', '🔢 Feste Runden'], ['wins', '🏆 Wer zuerst …']].map(([v, l]) => `<button data-v="${v}" class="${g.settings.mode === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+      ${g.settings.mode === 'wins' ? `
+      <p class="lbl">Rundensiege zum Gewinnen</p>
+      <div class="seg" data-set="target">${[3, 5, 7, 10].map(n => `<button data-v="${n}" class="${g.settings.target === n ? 'on' : ''}">${n}</button>`).join('')}</div>` : `
       <p class="lbl">Runden</p>
-      <div class="seg" data-set="rounds">${[3, 5, 7, 10].map(n => `<button data-v="${n}" class="${g.settings.rounds === n ? 'on' : ''}">${n}</button>`).join('')}</div>
+      <div class="seg" data-set="rounds">${[3, 5, 7, 10].map(n => `<button data-v="${n}" class="${g.settings.rounds === n ? 'on' : ''}">${n}</button>`).join('')}</div>`}
       <p class="lbl">Zeit pro Song-Wahl</p>
       <div class="seg" data-set="time">${[45, 60, 90, 120, 180].map(n => `<button data-v="${n}" class="${g.settings.time === n ? 'on' : ''}">${n < 120 ? n + 's' : n / 60 + 'm'}</button>`).join('')}</div>
       <p class="hint">Jury: ${g.jury === 'ki' ? '🤖 KI-Jury (Claude)' : '🎛️ App-Jury'} ${g.jury === 'ki' ? '' : '· KI-Jury in den Einstellungen aktivieren'}</p>
@@ -502,33 +577,113 @@ function vLobby() {
     <button class="btn primary big" data-act="start" ${g.players.length < 2 ? 'disabled' : ''}>${g.players.length < 2 ? 'Warte auf Mitspieler…' : '▶ Spiel starten'}</button>
     ` : `
     <div class="card center wait"><div class="dots"><i></i><i></i><i></i></div><p>Warte, bis der Host startet…</p>
-      <p class="hint">${g.settings.rounds} Runden · ${g.settings.time}s pro Wahl · ${g.jury === 'ki' ? '🤖 KI-Jury' : '🎛️ App-Jury'}</p></div>`}
+      <p class="hint">${modeText(g)} · ${g.settings.time}s pro Wahl · ${g.settings.themeMode === 'random' ? '🎲 Zufallsthemen' : '🎰 Host wählt Thema'} · ${g.jury === 'ki' ? '🤖 KI-Jury' : '🎛️ App-Jury'}</p></div>`}
   </section>`;
 }
 
-function roundBadge(g) { return `<span class="rbadge">Runde ${g.round}/${g.settings.rounds}</span>`; }
+const winsMode = g => g.settings.mode === 'wins';
+const modeText = g => winsMode(g) ? `Wer zuerst ${g.settings.target} Runden gewinnt` : `${g.settings.rounds} Runden`;
+function roundBadge(g) { return `<span class="rbadge">${winsMode(g) ? `Runde ${g.round} · Ziel ${g.settings.target} 🏆` : `Runde ${g.round}/${g.settings.rounds}`}</span>`; }
 
-function vTheme() {
-  const g = S.game;
-  if (!isHost()) return `
-  <section class="screen center-screen">
-    ${roundBadge(g)}
-    <div class="bigicon spin">🎲</div>
-    <h2>Der Host wählt das Thema…</h2>
-    ${scoreStrip(g)}
-  </section>`;
+// Spielautomat mit drei Walzen. Jede Walze dreht durch zufällige Themen-Emojis und bleibt auf ihrem Thema stehen.
+function slotElapsed(g) { return Date.now() - (S.role === 'guest' ? S.clock : 0) - g.slot.at; }
+function slotHtml(g) {
+  const jp = g.slot.jackpot;
+  const el = slotElapsed(g);
+  const reels = [0, 1, 2].map(r => {
+    const final = g.suggestions[jp ? 0 : r];
+    const n = 16 + r * 5;
+    const items = [];
+    for (let i = 0; i < n; i++) items.push(THEMES[Math.floor(Math.random() * THEMES.length)].e);
+    items.push(final.e);
+    return `<div class="reel"><div class="strip" data-n="${n}" data-stop="${SLOT_STOPS[r]}">${items.map(e => `<span>${esc(e)}</span>`).join('')}</div></div>`;
+  });
+  const d = r => Math.max(0, SLOT_STOPS[r] - el) + 120;
+  const done = Math.max(0, SLOT_STOPS[2] - el);
+  const host = isHost();
   return `
-  <section class="screen">
-    <div class="top"><span></span>${roundBadge(g)}<span></span></div>
-    <h2 class="h-center">Thema für diese Runde</h2>
-    <div class="themes">
-      ${g.suggestions.map(x => `<button class="theme-opt" data-theme="${esc(x.t)}"><span>${x.e}</span>${esc(x.t)}</button>`).join('')}
-    </div>
-    <button class="btn" data-act="reroll">🎲 Andere Vorschläge</button>
+  <div class="slot ${jp ? 'jp' : ''}" style="--done:${done + 150}ms">
+    <div class="slot-head"><i></i><b>${jp ? 'JACKPOT-THEMA' : 'THEMEN-SLOT'}</b><i></i></div>
+    <div class="reels">${reels.join('')}<div class="payline"></div></div>
+    <div class="slot-lights">${'<i></i>'.repeat(9)}</div>
+  </div>
+  ${jp ? `
+  <div class="jackpot" style="--d:${done + 150}ms">
+    <div class="jp-flash">🎰 JACKPOT! 🎰</div>
+    <div class="jp-theme"><span>${esc(g.suggestions[0].e)}</span>${esc(g.suggestions[0].t)}</div>
+    <p class="hint center">Gleich geht's los…</p>
+    ${host ? `<button class="btn primary" data-act="jackpotgo">▶ Sofort starten</button>` : ''}
+  </div>` : `
+  <div class="themes">
+    ${g.suggestions.map((x, r) => host
+      ? `<button class="theme-opt slot-opt" style="--d:${d(r)}ms" data-theme="${esc(x.t)}"><span>${esc(x.e)}</span>${esc(x.t)}</button>`
+      : `<div class="theme-opt slot-opt" style="--d:${d(r)}ms"><span>${esc(x.e)}</span>${esc(x.t)}</div>`).join('')}
+  </div>
+  <div class="slot-after" style="--d:${done + 300}ms">
+  ${host ? `
+    <button class="btn" data-act="reroll">🎰 Nochmal drehen</button>
     <div class="card">
       <label class="lbl" for="custom">Oder eigenes Thema</label>
       <div class="joinrow"><input id="custom" maxlength="80" placeholder="z. B. Song für den Abschlussball"><button class="btn primary" data-act="customtheme">OK</button></div>
+    </div>` : `<p class="hint center">Der Host wählt eins der drei Themen…</p>`}
+  </div>`}`;
+}
+
+// Walzen in Bewegung setzen (nach dem Rendern)
+function spinReels() {
+  const g = S.game;
+  if (!g?.slot) return;
+  const el = slotElapsed(g);
+  document.querySelectorAll('.strip').forEach((s, r) => {
+    const h = s.firstElementChild?.getBoundingClientRect().height || 84;
+    const end = `translateY(${-s.dataset.n * h}px)`;
+    const left = +s.dataset.stop - el;
+    if (left <= 0) { s.style.transform = end; return; }
+    s.style.transform = 'translateY(0)';
+    s.getBoundingClientRect();
+    s.style.transition = `transform ${left}ms cubic-bezier(.15,.7,.22,1.04)`;
+    s.style.transform = end;
+    setTimeout(() => buzz(r === 2 && g.slot.jackpot ? [40, 60, 40, 60, 80] : 18), left);
+  });
+}
+
+function vTheme() {
+  const g = S.game;
+  if (!g.slot) g.slot = { id: 'x', at: 0, jackpot: false };
+  return `
+  <section class="screen theme-screen">
+    <div class="top"><span></span>${roundBadge(g)}<span></span></div>
+    ${slotHtml(g)}
+    ${scoreStrip(g)}
+  </section>`;
+}
+
+// Hörrunde: jeder Song 10 Sekunden, bevor die Jury ihr Urteil verrät
+function vListen() {
+  const g = S.game;
+  const L = g.listen;
+  const it = L.list[L.idx];
+  const p = g.players.find(x => x.id === it.playerId) || { name: '?', avatar: '❓' };
+  const last = L.idx >= L.list.length - 1;
+  return `
+  <section class="screen listen">
+    <div class="themehead small"><div class="th-top">${roundBadge(g)}<span class="jbadge">🎧 Hörrunde</span></div>
+      <div class="th-title"><span>${esc(g.theme.e)}</span>${esc(g.theme.t)}</div></div>
+    <div class="ldots">${L.list.map((_, i) => `<i class="${i < L.idx ? 'done' : i === L.idx ? 'on' : ''}"></i>`).join('')}</div>
+    <div class="lcard" key="${L.idx}">
+      <div class="lwho">${avatarEl(p)}<span>Song von <b>${esc(p.name)}</b>${p.id === cfg.id ? ' (du)' : ''}</span></div>
+      <div class="lcover">${cover(it.song, 'xl')}<div class="eqbars ${it.song.preview ? '' : 'off'}"><i></i><i></i><i></i><i></i><i></i></div></div>
+      <h3>${esc(it.song.title)}</h3>
+      <p class="hint">${it.song.explicit ? '<em class="e">E</em>' : ''}${esc(it.song.artist)}${it.song.year ? ' · ' + it.song.year : ''}</p>
+      ${it.song.preview ? '' : '<p class="hint">Keine Hörprobe verfügbar 🤷</p>'}
+      <div class="lbar"><i id="lbar"></i></div><span class="ltime" id="ltime"></span>
     </div>
+    <p class="hint center">🤔 Diskutiert: Wer holt sich die Runde?</p>
+    <div class="row2">
+      <button class="btn" data-act="mute">${cfg.mute ? '🔇 Ton aus' : '🔊 Ton an'}</button>
+      ${it.song.preview ? `<button class="btn" data-act="replay">↺ Nochmal</button>` : ''}
+    </div>
+    ${isHost() ? `<div class="sticky"><button class="btn primary big" data-act="listennext">${last ? '🏆 Zum Urteil der Jury' : '⏭ Nächster Song'}</button></div>` : ''}
   </section>`;
 }
 
@@ -589,7 +744,7 @@ function vJudging() {
   <section class="screen center-screen">
     ${roundBadge(g)}
     <div class="bigicon pulse">${g.jury === 'ki' ? '🤖' : '🎛️'}</div>
-    <h2>Die Jury bewertet…</h2>
+    <h2>Die Jury berät…</h2>
     <p class="hint">${esc(g.theme.e)} ${esc(g.theme.t)}</p>
   </section>`;
 }
@@ -604,8 +759,17 @@ function resultCard(r, g, i, shown) {
     <div class="song">${cover(r.song, 'lg')}<div class="meta"><b>${esc(r.song.title)}</b><span>${esc(r.song.artist)}${r.song.year ? ' · ' + r.song.year : ''}</span></div>${playBtn(r.song)}</div>
     <div class="score"><div class="sbar"><i style="--w:${r.score}%"></i></div><strong>${r.score}</strong></div>
     <p class="comment">„${esc(r.comment)}“</p>
+    ${r.win && r.why && g.revealIdx >= g.results.length ? `<div class="why"><p class="lbl">🏆 Warum dieser Song gewinnt</p><p>${esc(r.why)}</p>${marginText(r, g)}</div>` : ''}
     ${r.song.url ? `<a class="am" href="${esc(r.song.url)}" target="_blank" rel="noopener">${/apple\.com/.test(r.song.url) ? 'In Apple Music öffnen' : 'Ganzen Song anhören'} ↗</a>` : ''}
   </div>`;
+}
+
+function marginText(r, g) {
+  const second = g.results.filter(x => !x.win).sort((a, b) => b.score - a.score)[0];
+  if (!second) return '';
+  const p = g.players.find(x => x.id === second.playerId);
+  const diff = r.score - second.score;
+  return `<p class="margin">${diff} ${diff === 1 ? 'Punkt' : 'Punkte'} Vorsprung vor ${p ? esc(p.name) + 's ' : ''}„${esc(second.song.title)}“ (${second.score}).</p>`;
 }
 
 function vReveal() {
@@ -622,15 +786,18 @@ function vReveal() {
     ${done ? `<div class="card"><p class="lbl">Zwischenstand</p>${scoreTable(g)}</div>` : ''}
     <div class="sticky">
       ${isHost()
-        ? `<button class="btn primary big" data-act="next">${!done ? (g.revealIdx === g.results.length - 1 ? '🏆 Sieger aufdecken' : 'Nächsten Song aufdecken') : g.round >= g.settings.rounds ? '🏁 Endergebnis' : 'Nächste Runde ▶'}</button>`
+        ? `<button class="btn primary big" data-act="next">${!done ? (g.revealIdx === g.results.length - 1 ? '🏆 Sieger aufdecken' : 'Nächsten Song aufdecken') : isOver(g) ? '🏁 Endergebnis' : 'Nächste Runde ▶'}</button>`
         : `<p class="hint center">${done ? 'Warte auf den Host…' : 'Der Host deckt auf…'}</p>`}
     </div>
   </section>`;
 }
 
+const ranked = g => [...g.players].sort((a, b) => winsMode(g) ? (b.wins || 0) - (a.wins || 0) || b.score - a.score : b.score - a.score);
 function scoreTable(g) {
-  const list = [...g.players].sort((a, b) => b.score - a.score);
-  return `<ol class="table">${list.map((p, i) => `<li class="${p.id === cfg.id ? 'me' : ''}"><span class="rk">${i + 1}</span>${avatarEl(p)}<span class="pn">${esc(p.name)}</span>${p.last ? `<small>+${p.last}</small>` : ''}<b>${p.score}</b></li>`).join('')}</ol>`;
+  const w = winsMode(g);
+  return `<ol class="table">${ranked(g).map((p, i) => `<li class="${p.id === cfg.id ? 'me' : ''}"><span class="rk">${i + 1}</span>${avatarEl(p)}<span class="pn">${esc(p.name)}</span>${w
+    ? `<small class="pts2">${p.score} P.</small><b>${p.wins || 0}<em>/${g.settings.target} 🏆</em></b>`
+    : `${p.last ? `<small>+${p.last}</small>` : ''}<b>${p.score}</b>`}</li>`).join('')}</ol>`;
 }
 
 function scoreStrip(g) {
@@ -640,12 +807,12 @@ function scoreStrip(g) {
 
 function vFinal() {
   const g = S.game;
-  const list = [...g.players].sort((a, b) => b.score - a.score);
+  const list = ranked(g);
   const pod = [list[1], list[0], list[2]];
   return `
   <section class="screen final">
     <h2 class="h-center">🏆 Endergebnis</h2>
-    <div class="podium">${pod.map((p, i) => p ? `<div class="pd p${[2, 1, 3][i]}">${avatarEl(p, 'big')}<b>${esc(p.name)}</b><span>${p.score}</span><div class="block">${[2, 1, 3][i]}</div></div>` : '<div class="pd"></div>').join('')}</div>
+    <div class="podium">${pod.map((p, i) => p ? `<div class="pd p${[2, 1, 3][i]}">${avatarEl(p, 'big')}<b>${esc(p.name)}</b><span>${winsMode(g) ? (p.wins || 0) + ' 🏆' : p.score}</span><div class="block">${[2, 1, 3][i]}</div></div>` : '<div class="pd"></div>').join('')}</div>
     <div class="card">${scoreTable(g)}</div>
     <div class="card"><p class="lbl">Rundensieger</p><ul class="hist">${g.history.map(h => `<li>${h.songs?.length ? `<i class="hcov">${cover(h.songs[0])}<em>${esc(h.theme.e)}</em></i>` : `<span>${esc(h.theme.e)}</span>`}<div><b>${esc(h.theme.t)}</b>${h.songs?.length ? `<small class="hsong">${h.songs.map(s => `${esc(s.title)} – ${esc(s.artist)}`).join(' / ')}</small>` : ''}<small>${h.winners.map(esc).join(' & ') || '–'} · ${h.top} Pkt.</small></div></li>`).join('')}</ul></div>
     ${isHost() ? `<button class="btn primary big" data-act="restart">🔁 Nochmal spielen</button>` : `<p class="hint center">Der Host kann eine neue Partie starten.</p>`}
@@ -663,13 +830,21 @@ function render() {
     busyMsg = null;
     const g = S.game;
     const mine = me();
-    key = g.phase + g.round + (g.phase === 'pick' ? (S.myPick && mine?.picked ? 'chosen' : 'search') : '');
+    key = g.phase + g.round + (g.phase === 'pick' ? (S.myPick && mine?.picked ? 'chosen' : 'search') : '')
+      + (g.phase === 'theme' ? g.slot?.id : '') + (g.phase === 'listen' ? ':' + g.listen?.idx : '');
+    // Slotmaschine und Hörrunde nicht neu aufbauen, sonst springen Walzen/Eingaben zurück
+    if (key === lastKey && (g.phase === 'theme' || g.phase === 'listen')) return;
     // Suche nicht neu aufbauen, sonst verliert das Eingabefeld den Fokus
     if (key === lastKey && g.phase === 'pick' && key.endsWith('search')) {
       $('#donebar').innerHTML = doneBar(g);
       return;
     }
-    html = ({ lobby: vLobby, theme: vTheme, pick: vPick, judging: vJudging, reveal: vReveal, final: vFinal })[g.phase]();
+    html = ({ lobby: vLobby, theme: vTheme, pick: vPick, listen: vListen, judging: vJudging, reveal: vReveal, final: vFinal })[g.phase]();
+    if (g.phase === 'listen' && S.lastListened !== key) {
+      S.lastListened = key;
+      const it = g.listen.list[g.listen.idx];
+      if (it?.song.preview && !cfg.mute) setTimeout(() => player.start(it.song), 150); else player.stop();
+    }
     // Aufdecken: Hörprobe des neuen Songs automatisch abspielen
     if (g.phase === 'reveal' && g.revealIdx > 0 && S.lastRevealed !== g.round + ':' + g.revealIdx) {
       S.lastRevealed = g.round + ':' + g.revealIdx;
@@ -677,13 +852,14 @@ function render() {
       if (r?.song.preview) setTimeout(() => player.play(r.song), 300);
       buzz(r?.win ? [30, 60, 30] : 15);
     }
-    if (g.phase !== 'reveal' && g.phase !== 'pick') player.stop();
+    if (!['reveal', 'pick', 'listen'].includes(g.phase)) player.stop();
   }
   const scroll = key === lastKey ? window.scrollY : 0;
   app.innerHTML = html;
   if (key !== lastKey) app.firstElementChild?.classList.add('enter');
   lastKey = key;
   window.scrollTo(0, scroll);
+  if (S.game?.phase === 'theme') spinReels();
   tick();
 }
 
@@ -691,6 +867,13 @@ function tick() {
   updateConnBanner();
   // Host-Seite: Zeit abgelaufen, aber setTimeout wurde im Hintergrund verschluckt
   if (S.role === 'host' && S.game?.phase === 'pick' && S.game.endsAt && Date.now() > S.game.endsAt + 800) hostJudge();
+  if (S.role === 'host' && S.game?.phase === 'listen' && Date.now() > S.game.listen.endsAt + 1500) hostListenNext();
+  const lb = $('#lbar');
+  if (lb && S.game?.listen) {
+    const left = Math.max(0, S.game.listen.endsAt + (S.role === 'guest' ? S.clock : 0) - Date.now());
+    lb.style.width = (100 - left / LISTEN_MS * 100) + '%';
+    $('#ltime').textContent = Math.ceil(left / 1000) + ' s';
+  }
   const el = $('#timer');
   if (!el || S.game?.phase !== 'pick') return;
   const endsAt = S.game.endsAt + (S.role === 'guest' ? S.clock : 0);
@@ -805,7 +988,7 @@ app.addEventListener('click', e => {
   if (th && isHost()) { buzz(); hostStartRound(th.dataset.theme); return; }
   const seg = t.closest('.seg button');
   if (seg && isHost()) {
-    const k = seg.parentElement.dataset.set; const v = +seg.dataset.v;
+    const k = seg.parentElement.dataset.set; const raw = seg.dataset.v; const v = /^\d+$/.test(raw) ? +raw : raw;
     S.game.settings[k] = v; cfg[k] = v; save(); sync(); return;
   }
   const a = t.closest('[data-act]');
@@ -831,7 +1014,11 @@ app.addEventListener('click', e => {
     copylink: () => copy(inviteLink(), 'Einladungslink kopiert'),
     copycode: () => copy(S.game.code, 'Code kopiert'),
     start: () => { if (S.game.players.length >= 2) hostThemePhase(); },
-    reroll: () => { S.game.round -= 1; hostThemePhase(); },
+    reroll: () => { if (S.game.phase === 'theme') hostSpin(); },
+    jackpotgo: () => { if (S.game.phase === 'theme') hostStartRound(S.game.suggestions[0].t); },
+    listennext: hostListenNext,
+    mute: () => { cfg.mute = !cfg.mute; save(); if (cfg.mute) player.stop(); else { const it = S.game?.listen?.list[S.game.listen.idx]; if (it) player.start(it.song); } a.textContent = cfg.mute ? '🔇 Ton aus' : '🔊 Ton an'; },
+    replay: () => { const it = S.game?.listen?.list[S.game.listen.idx]; if (it) player.start(it.song); },
     customtheme: () => { const v = $('#custom').value.trim(); if (v.length >= 3) hostStartRound(v); else toast('Thema ist zu kurz.'); },
     unpick: () => sendPick(null),
     next: hostNext,

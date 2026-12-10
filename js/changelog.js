@@ -6,6 +6,19 @@
 
 export const CHANGELOG = [
   {
+    version: 7,
+    date: '2026-12-10',
+    title: 'Slotmaschine, Hörrunde & 137 Themen',
+    items: [
+      ['🎰', 'Themen-Slotmaschine', 'Die Themen kommen jetzt aus einem Spielautomaten mit drei Walzen. Der Host wählt eins der drei Themen.'],
+      ['🎲', 'Komplett zufällig', 'In der Lobby einstellbar: Im Zufallsmodus zeigen alle drei Walzen dasselbe Thema, Jackpot! Dann geht es direkt los.'],
+      ['🏆', 'Wer zuerst 5 gewinnt', 'Neuer Spielmodus: Statt fester Runden gewinnt, wer zuerst 3, 5, 7 oder 10 Runden geholt hat.'],
+      ['🎧', 'Hörrunde vor dem Urteil', 'Bevor die Jury etwas verrät, läuft jeder Song 10 Sekunden. Zeit zum Diskutieren, wer gewinnt.'],
+      ['📝', 'Ausführliche Sieger-Begründung', 'Beim Gewinner-Song steht jetzt genau, warum er die Runde holt, und mit wie vielen Punkten Vorsprung.'],
+      ['🔥', '137 Themen', 'Viele neue Themen für Deutschrap, französischen und niederländischen Rap, Drill, UK & US, Russisch, Türkisch, Balkan, Albanisch und mehr. K-Pop, Anime und Schlager sind raus.'],
+    ],
+  },
+  {
     version: 6,
     date: '2026-12-10',
     title: 'Cover für alle Songs',
