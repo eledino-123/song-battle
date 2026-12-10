@@ -4,7 +4,7 @@ const VERSION = 'v1';
 const SHELL = `songbattle-${VERSION}`;
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
-  'js/app.js', 'js/changelog.js', 'js/themes.js', 'js/music.js', 'js/judge.js', 'js/net.js',
+  'js/app.js', 'js/accounts.js', 'js/changelog.js', 'js/themes.js', 'js/music.js', 'js/judge.js', 'js/net.js',
   'vendor/mqtt.min.js', 'icons/icon.svg', 'icons/icon-192.png', 'icons/apple-touch-icon.png',
 ];
 self.addEventListener('install', (e) => {

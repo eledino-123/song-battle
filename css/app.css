@@ -343,3 +343,33 @@ img.cover { display: block; }
 .srow .sw::after { content: ''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: left .2s; }
 .srow .sw.on { background: #1fae5b; }
 .srow .sw.on::after { left: 21px; }
+
+/* Konto & ewige Bilanz */
+.accrow { display: flex; align-items: center; gap: 6px; width: 100%; margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,.05); color: var(--muted); font-size: 14px; text-align: left; }
+.accrow b { color: var(--text, #fff); }
+.accrow i { margin-left: auto; font-style: normal; font-size: 18px; }
+.accb { font-size: 12px; font-weight: 800; color: var(--gold); background: rgba(255,197,61,.12); padding: 4px 8px; border-radius: 999px; white-space: nowrap; }
+.acct h3 { margin: 8px 0 0; font: 900 24px var(--display); }
+.acct .hint { margin: 2px 0 10px; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; width: 100%; }
+.stats div { background: var(--card-2); border-radius: 14px; padding: 10px 4px; display: flex; flex-direction: column; }
+.stats b { font: 900 22px var(--display); }
+.stats small { color: var(--muted); font-size: 12px; }
+.rivals { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.rivals li { display: flex; align-items: center; gap: 10px; }
+.rivals .pn { flex: 1; font-weight: 700; }
+.rivals small { color: var(--muted); }
+.rivals b { font: 900 18px var(--display); min-width: 64px; text-align: right; }
+.lead { color: #1fae5b; } .behind { color: var(--a); }
+.rival ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.rival li { display: flex; align-items: center; gap: 12px; }
+.rival li.na { color: var(--muted); }
+.rival li.na span { flex: 1; color: var(--text, #fff); }
+.rv { flex: 1; display: flex; flex-direction: column; align-items: center; }
+.rv-score { display: flex; align-items: baseline; gap: 10px; font: 900 34px var(--display); }
+.rv-score i { font-style: normal; color: var(--muted); }
+.rv-names { display: flex; justify-content: space-between; width: 100%; max-width: 220px; color: var(--muted); font-size: 13px; font-weight: 700; }
+.rv small { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.acctab { margin-bottom: 0; }
+.link.danger { color: var(--a); }
+input[readonly] { opacity: .75; }

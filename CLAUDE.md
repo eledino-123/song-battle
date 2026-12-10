@@ -7,3 +7,8 @@
 - Der Benutzer möchte, dass alles selbstständig erledigt wird (Code, Tests, Push, Deployment prüfen). Nur nachfragen, wenn etwas wirklich nur der Benutzer tun kann.
 - Sprache in der App und in Commit-Nachrichten: Deutsch.
 - Vor dem Push testen: Playwright mit zwei Browser-Kontexten (Host + Gast), iTunes-Suche gemockt, lokaler MQTT-Broker über `?broker=ws://127.0.0.1:9001/mqtt`.
+
+## Konten
+- `js/accounts.js`: Konten (Username + PBKDF2-Passwort-Hash) liegen im localStorage des Geräts, kein Server.
+- Ewige Bilanz = Liste von Spielen je Gegner (`Spiel-ID → Gewinner-Username | '_' | '='`). Am Spielende tauschen die Geräte sie über den Host aus (`h2h`-Nachricht, `game.h2h`) und führen sie per Vereinigung zusammen. So zählt nichts doppelt und eine Neuinstallation wird vom Gegner wiederhergestellt.
+- Für Konten über mehrere Geräte hinweg bräuchte es eine Datenbank (z. B. Supabase). Dafür müsste der Nutzer ein kostenloses Projekt anlegen.

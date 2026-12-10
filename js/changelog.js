@@ -6,6 +6,16 @@
 
 export const CHANGELOG = [
   {
+    version: 11,
+    date: '2026-12-10',
+    title: 'Konten & ewige Bilanz',
+    items: [
+      ['👤', 'Konto mit Username & Passwort', 'Auf dem Startbildschirm: „Konto erstellen oder anmelden“. Dein Name kommt dann automatisch vom Konto.'],
+      ['🤝', 'Ewige Bilanz', 'Spielt ihr beide mit Konto, seht ihr am Ende jedes Spiels, wie oft jeder von euch insgesamt gegen den anderen gewonnen hat, z. B. 7 : 4. In der Lobby steht die Bilanz direkt neben dem Namen.'],
+      ['🔄', 'Bilanz gleicht sich ab', 'Nach jedem Spiel tauschen eure Handys die Bilanz aus. Installiert jemand die App neu, bekommt er seine Bilanz im nächsten Spiel gegen dich zurück.'],
+    ],
+  },
+  {
     version: 10,
     date: '2026-12-10',
     title: 'Echter DJ-Übergang',
