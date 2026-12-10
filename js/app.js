@@ -7,11 +7,17 @@ import { hostRoom, joinRoom, cleanCode } from './net.js';
 const KEY = 'songbattle.v1';
 const AVATARS = ['😎', '🦁', '🐺', '🦊', '🐸', '👽', '🤖', '👑', '🔥', '💀', '🐉', '🦈', '🥷', '🧛', '🐼', '🦄', '🎧', '🍕'];
 const cfg = Object.assign({
-  id: crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2),
   name: '', avatar: AVATARS[Math.floor(Math.random() * AVATARS.length)],
   store: 'DE', apiKey: '', rounds: 5, time: 90,
 }, JSON.parse(localStorage.getItem(KEY) || '{}'));
-const save = () => localStorage.setItem(KEY, JSON.stringify(cfg));
+// Spieler-ID pro Tab: so kann man zum Testen in zwei Tabs gegeneinander spielen.
+// Sie überlebt ein Neuladen, damit man nach einem Reload wieder im selben Spiel landet.
+const newId = () => crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2);
+delete cfg.id;
+const tabId = sessionStorage.getItem(KEY + '.id') || newId();
+sessionStorage.setItem(KEY + '.id', tabId);
+const save = () => { const { id, ...rest } = cfg; localStorage.setItem(KEY, JSON.stringify(rest)); };
+cfg.id = tabId;
 save();
 
 /* ================= Hilfen ================= */
