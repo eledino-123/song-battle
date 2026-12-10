@@ -38,11 +38,14 @@ export function slim(r) {
     genre: r.primaryGenreName || '',
     explicit: r.trackExplicitness === 'explicit',
     ms: r.trackTimeMillis || 0,
-    art: (r.artworkUrl100 || '').replace('100x100bb', '400x400bb'),
+    art: (r.artworkUrl100 || r.artworkUrl60 || r.artworkUrl30 || '').replace(/\/\d+x\d+bb\./, '/600x600bb.'),
     preview: r.previewUrl || '',
     url: r.trackViewUrl || '',
   };
 }
+
+const dzCover = a => a?.cover_xl || a?.cover_big || a?.cover_medium || a?.cover ||
+  (a?.md5_image ? `https://e-cdns-images.dzcdn.net/images/cover/${a.md5_image}/500x500-000000-80-0-0.jpg` : '');
 
 // Zweite Quelle (Deezer): gleicher Weltkatalog, funktioniert auch dort, wo Apple
 // Anfragen aus dem Browser blockt (v. a. iPhone/Safari).
@@ -56,7 +59,7 @@ function slimDz(r) {
     genre: '',
     explicit: !!r.explicit_lyrics,
     ms: (r.duration || 0) * 1000,
-    art: r.album?.cover_big || r.album?.cover_medium || '',
+    art: dzCover(r.album),
     preview: r.preview || '',
     url: r.link || '',
     albumId: r.album?.id || 0,
@@ -109,6 +112,27 @@ export async function searchSongs(term, store = 'DE', signal) {
   list = dedupe(list);
   cache.set(key, list);
   return list;
+}
+
+// Cover nachschlagen, wenn ein Song keins hat oder es nicht lädt
+const covers = new Map();
+export function coverFor(title, artist) { return covers.get((title + '|' + artist).toLowerCase()); }
+export function findCover(title, artist) {
+  const key = (title + '|' + artist).toLowerCase();
+  if (covers.has(key)) return Promise.resolve(covers.get(key));
+  const clean = s => String(s).replace(/\s*[([].*?[)\]]/g, '').replace(/"/g, '').trim();
+  const q = async query => {
+    const d = await jsonp(`https://api.deezer.com/search?q=${encodeURIComponent(query)}&limit=5&output=jsonp`, 6000);
+    const a = clean(artist).toLowerCase();
+    const hit = (d.data || []).find(r => (r.artist?.name || '').toLowerCase().includes(a.split(/[,&]| feat/)[0].trim())) || (d.data || [])[0];
+    return dzCover(hit?.album);
+  };
+  const p = q(`artist:"${clean(artist)}" track:"${clean(title)}"`)
+    .then(u => u || q(`${clean(title)} ${clean(artist)}`))
+    .catch(() => '')
+    .then(u => { covers.set(key, u || ''); return u || ''; });
+  covers.set(key, p);
+  return p;
 }
 
 // Holt Jahr und Genre nach, wenn die Quelle sie in der Suche nicht liefert (Deezer)

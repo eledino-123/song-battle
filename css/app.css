@@ -206,6 +206,10 @@ h2 { font: 800 22px/1.2 var(--display); margin: 0; }
 .hist li > span { font-size: 26px; }
 .hist div { display: flex; flex-direction: column; min-width: 0; }
 .hist small { color: var(--muted); }
+.hist .hsong { color: var(--text, #fff); opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hcov { position: relative; flex: none; display: block; }
+.hcov em { position: absolute; right: -6px; bottom: -6px; font-style: normal; font-size: 18px; filter: drop-shadow(0 2px 4px rgba(0,0,0,.6)); }
+img.cover { display: block; }
 
 .toast { position: fixed; left: 50%; top: calc(var(--safe-t) + 14px); transform: translateX(-50%); z-index: 100; background: #fff; color: #111; font-weight: 700; padding: 12px 18px; border-radius: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.4); max-width: 90vw; text-align: center; animation: tin .3s cubic-bezier(.2,.8,.2,1); transition: opacity .4s, transform .4s; }
 .toast.out { opacity: 0; transform: translate(-50%, -10px); }

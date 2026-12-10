@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    version: 6,
+    date: '2026-12-10',
+    title: 'Cover für alle Songs',
+    items: [
+      ['🖼️', 'Jeder Song mit Cover', 'Fehlt bei einem Song das Cover oder lädt es nicht, sucht die App es automatisch nach. Cover jetzt in größerer Auflösung.'],
+      ['🏆', 'Cover im Endergebnis', 'Bei den Rundensiegern siehst du jetzt den Gewinner-Song mit Cover.'],
+    ],
+  },
+  {
     version: 5,
     date: '2026-12-10',
     title: 'Suche funktioniert überall',

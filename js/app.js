@@ -1,5 +1,5 @@
 import { THEMES, randomTheme, themeProfile } from './themes.js';
-import { searchSongs, enrichSong, player, STORES } from './music.js';
+import { searchSongs, enrichSong, findCover, coverFor, player, STORES } from './music.js';
 import { judge } from './judge.js';
 import { hostRoom, joinRoom, cleanCode } from './net.js';
 import { CHANGELOG, WELCOME } from './changelog.js';
@@ -216,7 +216,8 @@ async function hostJudge() {
     r.win = r.score === top;
   }
   const winners = g.results.filter(r => r.win).map(r => g.players.find(p => p.id === r.playerId)?.name).filter(Boolean);
-  g.history.push({ theme: g.theme, winners, top });
+  const best = g.results.filter(r => r.win).map(r => ({ title: r.song.title, artist: r.song.artist, art: r.song.art }));
+  g.history.push({ theme: g.theme, winners, top, songs: best });
   g.phase = 'reveal';
   g.revealIdx = 0;
   sync();
@@ -364,7 +365,33 @@ function ensureName() {
 }
 
 const avatarEl = (p, cls = '') => `<span class="av ${cls}">${esc(p.avatar)}</span>`;
-const cover = (s, cls = '') => s?.art ? `<img class="cover ${cls}" src="${esc(s.art)}" alt="" loading="lazy">` : `<span class="cover ${cls} empty">♪</span>`;
+const cover = (s, cls = '') => {
+  if (!s) return `<span class="cover ${cls} empty">♪</span>`;
+  const found = coverFor(s.title, s.artist);
+  const art = s.art || (typeof found === 'string' ? found : '');
+  const data = `data-t="${esc(s.title)}" data-a="${esc(s.artist)}"`;
+  return art ? `<img class="cover ${cls}" src="${esc(art)}" alt="" ${data} referrerpolicy="no-referrer">`
+    : `<span class="cover ${cls} empty" ${data}>♪</span>`;
+};
+// Fehlende oder kaputte Cover automatisch nachladen
+async function fixCover(el) {
+  if (el.dataset.tried || !el.dataset.t) return;
+  el.dataset.tried = '1';
+  const url = await findCover(el.dataset.t, el.dataset.a || '');
+  if (url && url !== el.getAttribute('src')) {
+    const img = document.createElement('img');
+    img.className = el.className.replace(' empty', ''); img.alt = ''; img.referrerPolicy = 'no-referrer';
+    img.dataset.t = el.dataset.t; img.dataset.a = el.dataset.a || ''; img.dataset.tried = '1';
+    img.onerror = () => img.replaceWith(Object.assign(document.createElement('span'), { className: img.className + ' empty', textContent: '♪' }));
+    img.src = url;
+    if (el.isConnected) el.replaceWith(img);
+  } else if (el.tagName === 'IMG' && el.isConnected) {
+    el.replaceWith(Object.assign(document.createElement('span'), { className: el.className + ' empty', textContent: '♪' }));
+  }
+}
+document.addEventListener('error', e => { if (e.target.matches?.('img.cover')) fixCover(e.target); }, true);
+new MutationObserver(() => document.querySelectorAll('span.cover.empty[data-t]:not([data-tried])').forEach(fixCover))
+  .observe(document.body, { childList: true, subtree: true });
 const playBtn = s => s?.preview ? `<button class="play ${player.playing(s.preview) ? 'on' : ''}" data-play="${esc(s.preview)}" aria-label="Hörprobe">${player.playing(s.preview) ? '❚❚' : '▶'}</button>` : '';
 const isHost = () => S.role === 'host';
 const me = () => S.game?.players.find(p => p.id === cfg.id);
@@ -620,7 +647,7 @@ function vFinal() {
     <h2 class="h-center">🏆 Endergebnis</h2>
     <div class="podium">${pod.map((p, i) => p ? `<div class="pd p${[2, 1, 3][i]}">${avatarEl(p, 'big')}<b>${esc(p.name)}</b><span>${p.score}</span><div class="block">${[2, 1, 3][i]}</div></div>` : '<div class="pd"></div>').join('')}</div>
     <div class="card">${scoreTable(g)}</div>
-    <div class="card"><p class="lbl">Rundensieger</p><ul class="hist">${g.history.map(h => `<li><span>${esc(h.theme.e)}</span><div><b>${esc(h.theme.t)}</b><small>${h.winners.map(esc).join(' & ') || '–'} · ${h.top} Pkt.</small></div></li>`).join('')}</ul></div>
+    <div class="card"><p class="lbl">Rundensieger</p><ul class="hist">${g.history.map(h => `<li>${h.songs?.length ? `<i class="hcov">${cover(h.songs[0])}<em>${esc(h.theme.e)}</em></i>` : `<span>${esc(h.theme.e)}</span>`}<div><b>${esc(h.theme.t)}</b>${h.songs?.length ? `<small class="hsong">${h.songs.map(s => `${esc(s.title)} – ${esc(s.artist)}`).join(' / ')}</small>` : ''}<small>${h.winners.map(esc).join(' & ') || '–'} · ${h.top} Pkt.</small></div></li>`).join('')}</ul></div>
     ${isHost() ? `<button class="btn primary big" data-act="restart">🔁 Nochmal spielen</button>` : `<p class="hint center">Der Host kann eine neue Partie starten.</p>`}
     <button class="btn" data-act="leave">Beenden</button>
   </section>`;
