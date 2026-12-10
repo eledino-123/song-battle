@@ -2,6 +2,7 @@ import { THEMES, randomTheme, themeProfile } from './themes.js';
 import { searchSongs, player, STORES } from './music.js';
 import { judge } from './judge.js';
 import { hostRoom, joinRoom, cleanCode } from './net.js';
+import { CHANGELOG, WELCOME } from './changelog.js';
 
 /* ================= Einstellungen ================= */
 const KEY = 'songbattle.v1';
@@ -346,6 +347,7 @@ function leave() {
   persist();
   updateConnBanner();
   render();
+  applyUpdateWhenIdle();
 }
 
 /* ================= Ansichten ================= */
@@ -427,6 +429,11 @@ function vSettings() {
       <p class="hint">Mit Key bewertet Claude die Songs mit echtem Musikwissen und schreibt Kommentare. Ohne Key bewertet die eingebaute App-Jury nach Genre, Titel, Sprache, Erscheinungsjahr und Bauchgefühl. Der Key bleibt nur auf diesem Gerät und wird direkt an Anthropic geschickt. Jede Bewertung kostet ein paar Cent.</p>
     </div>
     <button class="btn primary" data-act="savesettings">Speichern</button>
+    <div class="card">
+      <p class="lbl">App</p>
+      <button class="srow" data-act="news"><span>📰</span><div><b>Was ist neu</b><small>Version ${CHANGELOG[0].version} · ${esc(CHANGELOG[0].title)}</small></div><i>›</i></button>
+      <button class="srow" data-act="update"><span>🔄</span><div><b>Nach Updates suchen</b><small>Updates kommen normalerweise automatisch</small></div><i>›</i></button>
+    </div>
   </section>`;
 }
 
@@ -782,6 +789,8 @@ app.addEventListener('click', e => {
     joincode: () => join($('#code').value),
     settings: () => { cfg.name = $('#name')?.value.trim().slice(0, 16) || cfg.name; save(); S.screen = 'settings'; render(); },
     home: () => { S.screen = 'home'; render(); },
+    news: () => showWhatsNew(true),
+    update: checkForUpdate,
     savesettings: () => { cfg.store = $('#store').value; cfg.apiKey = $('#apikey').value.trim(); save(); toast('Gespeichert'); S.screen = 'home'; render(); },
     leave: () => { if (!S.game || S.game.phase === 'lobby' || S.game.phase === 'final' || confirm('Spiel wirklich verlassen?')) leave(); },
     share: async () => {
@@ -818,7 +827,77 @@ window.addEventListener('beforeunload', e => {
   if (S.role === 'host' && S.game && S.game.phase !== 'lobby' && S.game.phase !== 'final') { e.preventDefault(); e.returnValue = ''; }
 });
 
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+/* ================= Updates (wie bei einer echten App) ================= */
+// Der Service Worker lädt neue Versionen im Hintergrund. Ist eine neue aktiv, lädt die App einmal neu.
+// Läuft gerade ein Spiel, wird damit gewartet, bis man wieder auf dem Startbildschirm ist.
+let updatePending = false;
+function applyUpdateWhenIdle() {
+  if (!updatePending) return;
+  if (S.role) return; // mitten im Spiel nicht unterbrechen
+  updatePending = false;
+  location.reload();
+}
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController) return;
+    updatePending = true;
+    applyUpdateWhenIdle();
+  });
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+  // Beim Zurückkommen in die App kurz nachsehen, ob es etwas Neues gibt
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState !== 'visible') return;
+    try { (await navigator.serviceWorker.getRegistration())?.update(); } catch {}
+  });
+}
+async function checkForUpdate() {
+  toast('Suche nach Updates…');
+  try { const reg = await navigator.serviceWorker?.getRegistration(); await reg?.update(); } catch {}
+  setTimeout(() => location.reload(), 700);
+}
+
+/* ================= „Was ist neu“ ================= */
+const NEWS_KEY = KEY + '.seenVersion';
+function showWhatsNew(force = false) {
+  const latest = CHANGELOG[0].version;
+  const hash = String(JSON.stringify(CHANGELOG[0].items).split('').reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) | 0, 7));
+  const seen = +localStorage.getItem(NEWS_KEY) || 0;
+  const changedLatest = seen === latest && localStorage.getItem(NEWS_KEY + '.hash') !== hash;
+  const markSeen = () => { localStorage.setItem(NEWS_KEY, String(latest)); localStorage.setItem(NEWS_KEY + '.hash', hash); };
+  if (!force && seen > latest) { markSeen(); return; }
+  if (!force && seen === latest && !changedLatest) return;
+  let title, sub, groups;
+  if (!seen && !force) {
+    title = WELCOME.title; sub = 'Thema. Song. Jury.';
+    groups = [{ items: WELCOME.items }];
+  } else {
+    const news = force ? CHANGELOG.slice(0, 6) : changedLatest ? CHANGELOG.slice(0, 1) : CHANGELOG.filter(c => c.version > seen);
+    title = 'Was ist neu';
+    sub = force ? 'Die letzten Updates' : news.length > 1 ? `${news.length} Updates seit deinem letzten Besuch` : news[0].title;
+    const fmt = d => new Date(d + 'T12:00').toLocaleDateString('de-AT', { day: 'numeric', month: 'long' });
+    groups = news.map(c => ({ head: news.length > 1 || force ? `<div class="news-head"><b>Update ${c.version}</b><span>${esc(c.title)}</span><small>${esc(fmt(c.date))}</small></div>` : '', items: c.items }));
+  }
+  let n = 0; const st = () => Math.min(n++, 10);
+  const root = document.createElement('div');
+  root.className = 'news-root';
+  root.innerHTML = `<div class="news" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+      <div class="news-badge">✨</div>
+      <h2>${esc(title)}</h2><p class="hint">${esc(sub)}</p>
+      <div class="news-list">${groups.map(g => (g.head ? g.head.replace('class="news-head"', `class="news-head" style="--i:${st()}"`) : '') +
+        g.items.map(([ic, h, txt]) => `<div class="news-item" style="--i:${st()}"><span>${ic}</span><div><b>${esc(h)}</b><p>${esc(txt)}</p></div></div>`).join('')).join('')}</div>
+      <button class="btn primary big" data-ok>Los geht’s</button>
+    </div>`;
+  document.body.appendChild(root);
+  requestAnimationFrame(() => root.classList.add('open'));
+  const close = e => {
+    if (e.target !== root && !e.target.closest('[data-ok]')) return;
+    markSeen(); buzz();
+    root.classList.remove('open'); setTimeout(() => root.remove(), 300);
+  };
+  root.addEventListener('click', close);
+}
+setTimeout(() => { if (!S.role) showWhatsNew(); }, 500);
 
 render();
 

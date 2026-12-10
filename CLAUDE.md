@@ -1,0 +1,9 @@
+# Song Battle – Arbeitsregeln
+
+- Es gibt genau **ein** Projekt: dieses Repository `eledino-123/song-battle`. Änderungen sind immer **Updates** der bestehenden App, nie ein neues Projekt, neues Repository oder ein neuer Link.
+- Die App ist live unter https://eledino-123.github.io/song-battle/. Jeder Push auf `main` veröffentlicht automatisch (`.github/workflows/deploy.yml`). Nach dem Push prüfen, ob der Workflow-Lauf grün ist.
+- **Jedes Update mit neuen oder geänderten Funktionen bekommt einen neuen Eintrag oben in `js/changelog.js`** mit der nächsthöheren `version`, Datum und kurzen, verständlichen Punkten auf Deutsch. Die App zeigt ihn beim nächsten Öffnen unter „Was ist neu“.
+- Neue Dateien, die offline verfügbar sein sollen, in die `FILES`-Liste in `sw.js` aufnehmen. `VERSION` in `sw.js` wird beim Deployment automatisch gesetzt, nicht von Hand ändern.
+- Der Benutzer möchte, dass alles selbstständig erledigt wird (Code, Tests, Push, Deployment prüfen). Nur nachfragen, wenn etwas wirklich nur der Benutzer tun kann.
+- Sprache in der App und in Commit-Nachrichten: Deutsch.
+- Vor dem Push testen: Playwright mit zwei Browser-Kontexten (Host + Gast), iTunes-Suche gemockt, lokaler MQTT-Broker über `?broker=ws://127.0.0.1:9001/mqtt`.
