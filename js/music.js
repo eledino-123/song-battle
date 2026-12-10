@@ -9,18 +9,24 @@ export const STORES = [
 ];
 
 let jsonpN = 0;
-function jsonp(url) {
+function jsonp(url, ms = 7000) {
   return new Promise((resolve, reject) => {
-    const cb = '__itc' + (++jsonpN);
+    const cb = '__sb' + (++jsonpN) + '_' + Date.now().toString(36);
     const s = document.createElement('script');
-    const done = () => { delete window[cb]; s.remove(); clearTimeout(t); };
-    const t = setTimeout(() => { done(); reject(new Error('timeout')); }, 9000);
+    const done = () => { window[cb] = () => {}; s.remove(); clearTimeout(t); };
+    const t = setTimeout(() => { done(); reject(new Error('timeout')); }, ms);
     window[cb] = data => { done(); resolve(data); };
     s.onerror = () => { done(); reject(new Error('jsonp')); };
-    s.src = url + '&callback=' + cb;
+    s.src = url + (url.includes('?') ? '&' : '?') + 'callback=' + cb;
     document.head.appendChild(s);
   });
 }
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, r) => setTimeout(() => r(new Error('timeout')), ms))]);
+const abortable = (p, signal) => !signal ? p : new Promise((res, rej) => {
+  if (signal.aborted) return rej(new DOMException('aborted', 'AbortError'));
+  signal.addEventListener('abort', () => rej(new DOMException('aborted', 'AbortError')), { once: true });
+  p.then(res, rej);
+});
 
 export function slim(r) {
   return {
@@ -38,29 +44,83 @@ export function slim(r) {
   };
 }
 
+// Zweite Quelle (Deezer): gleicher Weltkatalog, funktioniert auch dort, wo Apple
+// Anfragen aus dem Browser blockt (v. a. iPhone/Safari).
+function slimDz(r) {
+  return {
+    id: r.id,
+    title: r.title,
+    artist: r.artist?.name || '',
+    album: r.album?.title || '',
+    year: null,
+    genre: '',
+    explicit: !!r.explicit_lyrics,
+    ms: (r.duration || 0) * 1000,
+    art: r.album?.cover_big || r.album?.cover_medium || '',
+    preview: r.preview || '',
+    url: r.link || '',
+    albumId: r.album?.id || 0,
+  };
+}
+
+async function itunesFetch(url, signal) {
+  const res = await fetch(url, { signal, cache: 'no-store' });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.json();
+}
+async function viaItunes(term, store, signal) {
+  const url = `${API}?term=${encodeURIComponent(term)}&media=music&entity=song&limit=30&country=${store}`;
+  const data = await Promise.any([withTimeout(itunesFetch(url, signal), 6000), jsonp(url, 6000)]);
+  const list = (data.results || []).filter(r => r.kind === 'song' && r.trackId).map(slim);
+  if (!list.length && (data.resultCount ?? 0) > 0) throw new Error('leer');
+  return list;
+}
+async function viaDeezer(term) {
+  const data = await jsonp(`https://api.deezer.com/search?q=${encodeURIComponent(term)}&limit=30&output=jsonp`, 7000);
+  if (data.error) throw new Error('deezer');
+  return (data.data || []).filter(r => r.type === 'track' && r.id && r.readable !== false).map(slimDz);
+}
+
+const dedupe = list => {
+  const seen = new Set();
+  return list.filter(s => { const k = (s.title + '|' + s.artist).toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+};
+
+let itunesFails = 0; // merkt sich, ob Apple auf diesem Gerät überhaupt antwortet
 const cache = new Map();
 export async function searchSongs(term, store = 'DE', signal) {
   term = term.trim();
   if (term.length < 2) return [];
   const key = store + '|' + term.toLowerCase();
   if (cache.has(key)) return cache.get(key);
-  const url = `${API}?term=${encodeURIComponent(term)}&media=music&entity=song&limit=30&country=${store}`;
-  let data;
+  const it = itunesFails >= 2 ? Promise.reject(new Error('skip')) : viaItunes(term, store, signal);
+  const dz = viaDeezer(term);
+  it.catch(() => {}); dz.catch(() => {});
+  let list;
   try {
-    const res = await fetch(url, { signal });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    data = await res.json();
+    list = await abortable(it, signal);
+    itunesFails = 0;
+    if (!list.length) list = await dz.catch(() => list);
   } catch (e) {
     if (e.name === 'AbortError') throw e;
-    data = await jsonp(url); // Fallback, falls CORS zickt
+    if (itunesFails < 2) itunesFails++;
+    list = await abortable(dz, signal); // wirft, wenn auch Deezer nicht geht
   }
-  const seen = new Set();
-  const list = (data.results || [])
-    .filter(r => r.kind === 'song' && r.trackId)
-    .map(slim)
-    .filter(s => { const k = (s.title + s.artist).toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+  list = dedupe(list);
   cache.set(key, list);
   return list;
+}
+
+// Holt Jahr und Genre nach, wenn die Quelle sie in der Suche nicht liefert (Deezer)
+export async function enrichSong(s) {
+  if (!s?.albumId || (s.year && s.genre)) return s;
+  try {
+    const a = await jsonp(`https://api.deezer.com/album/${s.albumId}?output=jsonp`, 4000);
+    if (a.release_date) s.year = +a.release_date.slice(0, 4) || s.year;
+    const g = (a.genres?.data || []).map(x => String(x.name || '').replace(/hip hop/i, 'Hip-Hop').replace(/^electro$/i, 'Electronic')).filter(Boolean);
+    if (g.length) s.genre = g.slice(0, 2).join(', ');
+  } catch {}
+  return s;
 }
 
 // Ein Audio-Player für die ganze App, damit nie zwei Hörproben gleichzeitig laufen

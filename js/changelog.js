@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    version: 5,
+    date: '2026-12-10',
+    title: 'Suche funktioniert überall',
+    items: [
+      ['🔎', 'Song-Suche repariert', 'Auf dem iPhone kam oft „Suche gerade nicht erreichbar“. Jetzt sucht die App über mehrere Wege gleichzeitig im weltweiten Musikkatalog. Findest du einen Song nicht direkt bei Apple, kommt er automatisch aus der zweiten Quelle, mit Cover und Hörprobe.'],
+      ['🌍', 'Alle Songs', 'Deutschrap, Französisch, Niederländisch, Türkisch, Hip-Hop, Pop und alles andere: einfach Titel oder Artist eintippen.'],
+    ],
+  },
+  {
     version: 4,
     date: '2026-12-10',
     title: 'Updates wie eine echte App',

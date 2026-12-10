@@ -1,5 +1,5 @@
 import { THEMES, randomTheme, themeProfile } from './themes.js';
-import { searchSongs, player, STORES } from './music.js';
+import { searchSongs, enrichSong, player, STORES } from './music.js';
 import { judge } from './judge.js';
 import { hostRoom, joinRoom, cleanCode } from './net.js';
 import { CHANGELOG, WELCOME } from './changelog.js';
@@ -25,7 +25,7 @@ save();
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const buzz = (ms = 12) => { try { navigator.vibrate?.(ms); } catch {} };
-const appleUrl = u => typeof u === 'string' && /^https:\/\/[a-z0-9.-]+\.(mzstatic\.com|apple\.com)\//i.test(u) ? u : '';
+const appleUrl = u => typeof u === 'string' && /^https:\/\/([a-z0-9.-]+\.)?(mzstatic\.com|apple\.com|dzcdn\.net|deezer\.com)\//i.test(u) ? u : '';
 function toast(msg) {
   const t = document.createElement('div');
   t.className = 'toast'; t.textContent = msg;
@@ -577,7 +577,7 @@ function resultCard(r, g, i, shown) {
     <div class="song">${cover(r.song, 'lg')}<div class="meta"><b>${esc(r.song.title)}</b><span>${esc(r.song.artist)}${r.song.year ? ' · ' + r.song.year : ''}</span></div>${playBtn(r.song)}</div>
     <div class="score"><div class="sbar"><i style="--w:${r.score}%"></i></div><strong>${r.score}</strong></div>
     <p class="comment">„${esc(r.comment)}“</p>
-    ${r.song.url ? `<a class="am" href="${esc(r.song.url)}" target="_blank" rel="noopener">In Apple Music öffnen ↗</a>` : ''}
+    ${r.song.url ? `<a class="am" href="${esc(r.song.url)}" target="_blank" rel="noopener">${/apple\.com/.test(r.song.url) ? 'In Apple Music öffnen' : 'Ganzen Song anhören'} ↗</a>` : ''}
   </div>`;
 }
 
@@ -714,13 +714,14 @@ function onSearch(q) {
     } catch (e) {
       if (e.name === 'AbortError') return;
       S.searching = false;
-      S.searchErr = 'Suche gerade nicht erreichbar. Nochmal versuchen?';
+      S.searchErr = 'Suche gerade nicht erreichbar – prüf dein Internet und tipp nochmal.';
       updateResults();
     }
-  }, 300);
+  }, 400);
 }
 function updateResults() { const r = $('#results'); if (r) r.innerHTML = resultsHtml(); }
 
+const songMeta = s => `${s.explicit ? '<em class="e">E</em>' : ''}${esc(s.artist)}${s.year ? ' · ' + s.year : ''}<br><small>${esc(s.album)}${s.genre ? ' · ' + esc(s.genre) : ''}</small>`;
 function confirmSong(s) {
   player.play(s);
   const sheet = document.createElement('div');
@@ -729,12 +730,13 @@ function confirmSong(s) {
     <div class="grab"></div>
     ${cover(s, 'xl')}
     <h3>${esc(s.title)}</h3>
-    <p>${s.explicit ? '<em class="e">E</em>' : ''}${esc(s.artist)}${s.year ? ' · ' + s.year : ''}<br><small>${esc(s.album)} · ${esc(s.genre)}</small></p>
+    <p data-meta>${songMeta(s)}</p>
     <button class="btn primary big" data-ok>✅ Diesen Song nehmen</button>
     <button class="btn" data-cancel>Weitersuchen</button>
   </div>`;
   document.body.appendChild(sheet);
   requestAnimationFrame(() => sheet.classList.add('open'));
+  enrichSong(s).then(() => { const m = sheet.querySelector('[data-meta]'); if (m) m.innerHTML = songMeta(s); });
   const close = () => { sheet.classList.remove('open'); setTimeout(() => sheet.remove(), 250); };
   sheet.addEventListener('click', e => {
     if (e.target === sheet || e.target.closest('[data-cancel]')) close();
