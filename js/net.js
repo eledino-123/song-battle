@@ -42,7 +42,18 @@ function connect(url, opts = {}) {
 
 function watch(client, onStatus) {
   client.on('connect', () => onStatus?.('online'));
-  client.on('reconnect', () => onStatus?.('reconnecting'));
+  let lastTry = Date.now();
+  client.on('reconnect', () => { lastTry = Date.now(); onStatus?.('reconnecting'); });
+  // Wachhund: hängt das Neuverbinden (z. B. nach Funkloch), selbst einen neuen Versuch anstoßen
+  const dog = setInterval(() => {
+    if (client.connected) return;
+    if (client.disconnecting || document.visibilityState !== 'visible' || navigator.onLine === false) return;
+    if (Date.now() - lastTry < 6000) return;
+    lastTry = Date.now();
+    try { client.stream?.destroy?.(); } catch {}
+    try { client.reconnect(); } catch {}
+  }, 3000);
+  client.on('end', () => clearInterval(dog));
   client.on('offline', () => onStatus?.('offline'));
   client.on('error', e => console.warn('mqtt', e?.message || e));
   // Handy kommt aus dem Hintergrund zurück → sofort neu verbinden statt auf den Timer zu warten
@@ -67,6 +78,7 @@ function watch(client, onStatus) {
   window.addEventListener('online', vis);
   window.addEventListener('offline', off);
   return () => {
+    clearInterval(dog);
     document.removeEventListener('visibilitychange', vis);
     window.removeEventListener('online', vis);
     window.removeEventListener('offline', off);

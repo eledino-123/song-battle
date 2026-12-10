@@ -6,6 +6,19 @@
 
 export const CHANGELOG = [
   {
+    version: 12,
+    date: '2026-12-10',
+    title: 'Musik bleibt an & neuer Look',
+    items: [
+      ['🔊', 'Musik nach App-Wechsel repariert', 'Gehst du kurz raus und wieder rein, startet die Musik automatisch neu, genau an der richtigen Stelle. Blockiert das iPhone den Ton, erscheint unten „🔊 Tippen für Ton“.'],
+      ['✨', 'Flüssige Animationen', 'Bildschirme gleiten weich herein, Listen bauen sich nacheinander auf, Knöpfe federn und glänzen.'],
+      ['🎉', 'Konfetti & Siegerpodest', 'Beim Sieger gibt es Konfetti, Punkte zählen hoch und am Ende wächst das Podest Platz für Platz.'],
+      ['📳', 'Countdown zum Spüren', 'In den letzten 5 Sekunden der Auswahl vibriert das Handy, falls du noch keinen Song hast.'],
+      ['🔆', 'Bildschirm bleibt an', 'Während einer Partie geht das Display nicht mehr aus.'],
+      ['🪟', 'Neuer Look', 'Glas-Karten, bewegter Hintergrund, schimmerndes Logo und dunkle Hinweis-Leiste.'],
+    ],
+  },
+  {
     version: 11,
     date: '2026-12-10',
     title: 'Konten & ewige Bilanz',

@@ -208,9 +208,40 @@ function audioCtx() {
   }
   return actx;
 }
-const unlock = () => { try { const c = audioCtx(); if (c && c.state !== 'running') c.resume(); } catch {} };
+// Ton gesperrt? (iOS lässt nach dem Zurückkehren in die App oft erst nach einem Antippen wieder Ton zu)
+let blocked = false;
+const soundFns = new Set();
+function setBlocked(v) { if (blocked !== v) { blocked = v; soundFns.forEach(f => f(v)); } }
+export const sound = { get blocked() { return blocked; }, on(fn) { soundFns.add(fn); } };
+
+// Bei jeder Berührung: Audio-Kontext starten. War der Ton gesperrt, im selben Moment wieder anwerfen.
+const unlock = () => {
+  try { const c = audioCtx(); if (c && c.state !== 'running') c.resume(); } catch {}
+  if (blocked) {
+    if (current && audio.src && audio.paused && !deckCur) audio.play().catch(() => {});
+    setBlocked(false);
+  }
+};
 ['pointerdown', 'touchend', 'click', 'keydown'].forEach(ev => document.addEventListener(ev, unlock, { passive: true, capture: true }));
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') unlock(); });
+
+// iOS-Fehler: Nach dem Wechsel in eine andere App ist der Audio-Kontext oft stumm, obwohl er „läuft“.
+// Darum beim Zurückkommen alles verwerfen und frisch aufbauen.
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
+  const away = hiddenAt ? Date.now() - hiddenAt : 0;
+  hiddenAt = 0;
+  if (away > 600) resetAudio();
+  try { audioCtx()?.resume(); } catch {}
+});
+function resetAudio() {
+  try { deckCur?.src.stop(); } catch {}
+  deckCur = null;
+  if (actx) { const old = actx; actx = null; try { old.close(); } catch {} }
+  decoded.clear();
+  audio.pause();
+}
+window.addEventListener('pageshow', e => { if (e.persisted) resetAudio(); });
 const ready = () => actx && actx.state === 'running';
 
 // Übergangs-Sound: Rauschen, das nach oben zieht (Riser), plus ein tiefer Schlag beim Wechsel
@@ -265,11 +296,15 @@ function deckFade(node, to, ms) {
 }
 export const deck = {
   get url() { return deckCur?.url || null; },
+  // aktuelle Position im Song (Sekunden)
+  pos() { return deckCur && actx ? +(deckCur.at + actx.currentTime - deckCur.t0).toFixed(2) : -1; },
   // true = läuft über das Deck; false = Deck nicht verfügbar (dann normaler Player)
   async play(song, { at = 0, fade = 0 } = {}) {
     if (!song?.preview) return false;
     const buf = await Promise.race([preload(song.preview), new Promise(r => setTimeout(() => r(null), 2500))]);
-    if (!buf || !ready()) return false;
+    if (!buf) return false;
+    if (!ready()) { try { await Promise.race([actx?.resume(), new Promise(r => setTimeout(r, 300))]); } catch {} }
+    if (!ready()) return false;
     audio.pause();
     const old = deckCur;
     const gain = actx.createGain();
@@ -277,8 +312,9 @@ export const deck = {
     const src = actx.createBufferSource();
     src.buffer = buf;
     src.connect(gain).connect(actx.destination);
-    src.start(0, Math.min(at, Math.max(0, buf.duration - 1)));
-    deckCur = { url: song.preview, src, gain };
+    const off = Math.min(at, Math.max(0, buf.duration - 1));
+    src.start(0, off);
+    deckCur = { url: song.preview, src, gain, at: off, t0: actx.currentTime };
     if (fade) deckFade(deckCur, 1, fade);
     if (old) { deckFade(old, 0.0001, Math.max(fade, 60)); setTimeout(() => { try { old.src.stop(); } catch {} }, Math.max(fade, 60) + 50); }
     current = song.preview; emit();
@@ -308,7 +344,7 @@ function load(song, at = 0) {
   audio.volume = 1;
   const seek = () => { try { audio.currentTime = at; } catch {} };
   if (audio.readyState >= 1) seek(); else audio.addEventListener('loadedmetadata', seek, { once: true });
-  audio.play().catch(() => {}).finally(emit);
+  audio.play().then(() => setBlocked(false)).catch(e => { if (e?.name === 'NotAllowedError') setBlocked(true); }).finally(emit);
   emit();
 }
 export const player = {

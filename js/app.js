@@ -1,9 +1,10 @@
 import { THEMES, randomTheme, themeProfile } from './themes.js';
-import { searchSongs, enrichSong, findCover, coverFor, findHook, whoosh, preload, deck, player, STORES } from './music.js';
+import { searchSongs, enrichSong, findCover, coverFor, findHook, whoosh, preload, deck, player, sound, STORES } from './music.js';
 import { judge, LANG_NAMES } from './judge.js';
 import { hostRoom, joinRoom, cleanCode } from './net.js';
 import { CHANGELOG, WELCOME } from './changelog.js';
 import * as ACC from './accounts.js';
+import { confetti, countUp, keepAwake } from './fx.js';
 
 /* ================= Einstellungen ================= */
 const KEY = 'songbattle.v1';
@@ -26,6 +27,7 @@ const myAcc = () => (cfg.account && ACC.accounts()[cfg.account]) || null;
 
 /* ================= Hilfen ================= */
 const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const buzz = (ms = 12) => { try { navigator.vibrate?.(ms); } catch {} };
 const appleUrl = u => typeof u === 'string' && /^https:\/\/([a-z0-9.-]+\.)?(mzstatic\.com|apple\.com|dzcdn\.net|deezer\.com)\//i.test(u) ? u : '';
@@ -967,11 +969,30 @@ function vFinal() {
 
 /* ================= Musik in Hörrunde & Aufdecken ================= */
 // Spielt einen Song ab der besten Stelle: mit Übergang über das DJ-Deck (Überblendung), sonst normal
-async function playSong(song, fade) {
+async function playSong(song, fade, at = song?.hook || 0) {
   if (!song?.preview || cfg.mute) return;
-  const ok = await deck.play(song, { at: song.hook || 0, fade: cfg.transition ? fade : 0 });
-  if (!ok) player.start(song);
+  const ok = await deck.play(song, { at, fade: cfg.transition ? fade : 0 });
+  if (!ok) player.start(song, at);
 }
+// Zurück in der App (oder Ton wieder freigegeben): laufenden Song an der richtigen Stelle fortsetzen
+function resumeMusic() {
+  const g = S.game;
+  if (!g || cfg.mute) return;
+  if (g.phase === 'reveal' && g.revealIdx > 0) { const r = g.results[g.revealIdx - 1]; if (r?.song.preview) playSong(r.song, 400); return; }
+  if (g.phase !== 'listen' || !g.listen) return;
+  const it = g.listen.list[g.listen.idx];
+  const left = g.listen.endsAt + (S.role === 'guest' ? S.clock : 0) - Date.now();
+  if (!it?.song.preview || left < 800) return;
+  playSong(it.song, 400, (it.song.hook || 0) + (LISTEN_MS - left) / 1000);
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(resumeMusic, 350); });
+// Hinweis, wenn iOS den Ton blockiert: einmal antippen genügt
+const soundPill = document.createElement('button');
+soundPill.className = 'soundpill';
+soundPill.textContent = '🔊 Tippen für Ton';
+document.body.appendChild(soundPill);
+sound.on(b => { soundPill.classList.toggle('on', b); if (!b) setTimeout(resumeMusic, 50); });
+soundPill.addEventListener('click', () => soundPill.classList.remove('on'));
 function playListen(it, fade, withFx) {
   if (cfg.mute) { player.stop(); return; }
   if (cfg.transition && withFx) whoosh(1.2);
@@ -1021,11 +1042,30 @@ function render() {
   }
   const scroll = key === lastKey ? window.scrollY : 0;
   app.innerHTML = html;
-  if (key !== lastKey) app.firstElementChild?.classList.add('enter');
+  const changed = key !== lastKey;
+  if (changed) app.firstElementChild?.classList.add('enter');
   lastKey = key;
   window.scrollTo(0, scroll);
+  afterRender(changed);
   if (S.game?.phase === 'theme') spinReels();
   tick();
+}
+
+// Effekte nach dem Zeichnen: Punkte hochzählen, Konfetti beim Sieg, Bildschirm wach halten
+function afterRender(changed) {
+  const g = S.game;
+  keepAwake(!!g && g.phase !== 'lobby');
+  $$('.rcard.fresh .score strong').forEach(el => countUp(el));
+  if (!g || !changed) return;
+  if (g.phase === 'reveal' && g.results.length && g.revealIdx >= g.results.length && S.lastConfetti !== 'r' + g.round) {
+    S.lastConfetti = 'r' + g.round;
+    setTimeout(() => confetti(g.results.find(r => r.win && r.playerId === cfg.id) ? 200 : 110, true), 250);
+  }
+  if (g.phase === 'final' && S.lastConfetti !== 'final' + g.gid) {
+    S.lastConfetti = 'final' + g.gid;
+    setTimeout(() => confetti(240), 500);
+    setTimeout(() => confetti(140, true), 1600);
+  }
 }
 
 function tick() {
@@ -1057,6 +1097,7 @@ function tick() {
   const s = Math.ceil(left / 1000);
   el.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   el.classList.toggle('hurry', s <= 10);
+  if (s <= 5 && s > 0 && S.lastBuzzSec !== s) { S.lastBuzzSec = s; if (!S.myPick) buzz(s === 1 ? 40 : 12); }
   const bar = $('#tbar');
   if (bar) bar.style.width = (left / (S.game.settings.time * 1000) * 100) + '%';
 }
