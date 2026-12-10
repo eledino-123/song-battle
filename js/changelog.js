@@ -6,6 +6,14 @@
 
 export const CHANGELOG = [
   {
+    version: 8,
+    date: '2026-12-10',
+    title: 'Erklärung zu jedem Thema',
+    items: [
+      ['ℹ️', 'Was heißt das Thema?', 'Jedes der 137 Themen hat jetzt eine kurze Erklärung, z. B. was Drill, Phonk, Straattaal oder ein Sample-Flip ist. Du siehst sie in der Slotmaschine, beim Suchen und in der Hörrunde.'],
+    ],
+  },
+  {
     version: 7,
     date: '2026-12-10',
     title: 'Slotmaschine, Hörrunde & 137 Themen',

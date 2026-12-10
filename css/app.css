@@ -312,3 +312,9 @@ img.cover { display: block; }
 .why .margin { margin-top: 8px; font-weight: 700; color: var(--gold); font-size: 14px; }
 .table em { font-style: normal; font-size: 12px; color: var(--muted); margin-left: 2px; }
 .table .pts2 { color: var(--muted); }
+
+/* Themen-Beschreibung */
+.theme-opt small, .jp-theme small { display: block; margin-top: 4px; font-family: -apple-system, "Segoe UI", sans-serif; font-weight: 500; font-size: 13px; line-height: 1.35; color: var(--muted); }
+.jp-theme small { font-size: 14px; max-width: 320px; }
+.tdesc { margin: 10px 0 0; color: var(--muted); font-size: 14px; line-height: 1.4; }
+.themehead .tdesc { margin: -4px 0 0; }

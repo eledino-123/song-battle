@@ -188,7 +188,7 @@ function hostSpin() {
     const t = randomTheme([...avoid, ...sug.map(x => x.t)]);
     if (!sug.includes(t)) sug.push(t);
   }
-  g.suggestions = sug.map(x => ({ t: x.t, e: x.e }));
+  g.suggestions = sug.map(x => ({ t: x.t, e: x.e, d: x.d || '' }));
   g.slot = { id: Math.random().toString(36).slice(2, 8), at: Date.now(), jackpot };
   sync();
   if (jackpot) hostJackpotTimer();
@@ -204,7 +204,7 @@ function hostJackpotTimer() {
 function hostStartRound(themeText) {
   const g = S.game;
   const p = themeProfile(themeText);
-  g.theme = { t: p.t, e: p.e };
+  g.theme = { t: p.t, e: p.e, d: p.d || '' };
   g.usedThemes.push(p.t);
   cfg.recent = [...(cfg.recent || []).filter(x => x !== p.t), p.t].slice(-90); save();
   g.phase = 'pick';
@@ -610,14 +610,14 @@ function slotHtml(g) {
   ${jp ? `
   <div class="jackpot" style="--d:${done + 150}ms">
     <div class="jp-flash">🎰 JACKPOT! 🎰</div>
-    <div class="jp-theme"><span>${esc(g.suggestions[0].e)}</span>${esc(g.suggestions[0].t)}</div>
+    <div class="jp-theme"><span>${esc(g.suggestions[0].e)}</span>${esc(g.suggestions[0].t)}${g.suggestions[0].d ? `<small>${esc(g.suggestions[0].d)}</small>` : ''}</div>
     <p class="hint center">Gleich geht's los…</p>
     ${host ? `<button class="btn primary" data-act="jackpotgo">▶ Sofort starten</button>` : ''}
   </div>` : `
   <div class="themes">
     ${g.suggestions.map((x, r) => host
-      ? `<button class="theme-opt slot-opt" style="--d:${d(r)}ms" data-theme="${esc(x.t)}"><span>${esc(x.e)}</span>${esc(x.t)}</button>`
-      : `<div class="theme-opt slot-opt" style="--d:${d(r)}ms"><span>${esc(x.e)}</span>${esc(x.t)}</div>`).join('')}
+      ? `<button class="theme-opt slot-opt" style="--d:${d(r)}ms" data-theme="${esc(x.t)}"><span>${esc(x.e)}</span><div>${esc(x.t)}${x.d ? `<small>${esc(x.d)}</small>` : ''}</div></button>`
+      : `<div class="theme-opt slot-opt" style="--d:${d(r)}ms"><span>${esc(x.e)}</span><div>${esc(x.t)}${x.d ? `<small>${esc(x.d)}</small>` : ''}</div></div>`).join('')}
   </div>
   <div class="slot-after" style="--d:${done + 300}ms">
   ${host ? `
@@ -668,7 +668,7 @@ function vListen() {
   return `
   <section class="screen listen">
     <div class="themehead small"><div class="th-top">${roundBadge(g)}<span class="jbadge">🎧 Hörrunde</span></div>
-      <div class="th-title"><span>${esc(g.theme.e)}</span>${esc(g.theme.t)}</div></div>
+      <div class="th-title"><span>${esc(g.theme.e)}</span>${esc(g.theme.t)}</div>${g.theme.d ? `<p class="tdesc">${esc(g.theme.d)}</p>` : ''}</div>
     <div class="ldots">${L.list.map((_, i) => `<i class="${i < L.idx ? 'done' : i === L.idx ? 'on' : ''}"></i>`).join('')}</div>
     <div class="lcard" key="${L.idx}">
       <div class="lwho">${avatarEl(p)}<span>Song von <b>${esc(p.name)}</b>${p.id === cfg.id ? ' (du)' : ''}</span></div>
@@ -694,6 +694,7 @@ function vPick() {
     return `
     <section class="screen pick">
       ${themeHeader(g)}
+      ${g.theme.d ? `<p class="tdesc">ℹ️ ${esc(g.theme.d)}</p>` : ''}
       <div class="card chosen">
         <p class="lbl">Deine Wahl</p>
         <div class="song big">${cover(S.myPick, 'lg')}<div class="meta"><b>${esc(S.myPick.title)}</b><span>${esc(S.myPick.artist)}</span></div>${playBtn(S.myPick)}</div>
@@ -705,6 +706,7 @@ function vPick() {
   return `
   <section class="screen pick">
     ${themeHeader(g)}
+    ${g.theme.d ? `<p class="tdesc">ℹ️ ${esc(g.theme.d)}</p>` : ''}
     <div class="search">
       <input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="Song oder Artist suchen…" value="${esc(S.query)}">
     </div>
@@ -779,7 +781,7 @@ function vReveal() {
   return `
   <section class="screen reveal">
     <div class="themehead small"><div class="th-top">${roundBadge(g)}<span class="jbadge">${g.jury === 'ki' ? '🤖 KI-Jury' : '🎛️ App-Jury'}</span></div>
-      <div class="th-title"><span>${esc(g.theme.e)}</span>${esc(g.theme.t)}</div></div>
+      <div class="th-title"><span>${esc(g.theme.e)}</span>${esc(g.theme.t)}</div>${g.theme.d ? `<p class="tdesc">${esc(g.theme.d)}</p>` : ''}</div>
     ${!g.results.length ? `<div class="card center"><p>Niemand hat rechtzeitig gewählt. 🤷</p></div>` : ''}
     <div class="rlist">${g.results.map((r, i) => resultCard(r, g, i, i < g.revealIdx)).reverse().join('')}</div>
     ${done && missing.length ? `<p class="hint center">Kein Song: ${missing.map(p => esc(p.name)).join(', ')} (0 Punkte)</p>` : ''}
