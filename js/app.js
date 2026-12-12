@@ -4,7 +4,7 @@ import { judge, LANG_NAMES } from './judge.js';
 import { hostRoom, joinRoom, cleanCode } from './net.js';
 import { CHANGELOG, WELCOME } from './changelog.js';
 import * as ACC from './accounts.js';
-import { confetti, countUp, keepAwake } from './fx.js';
+import { confetti, countUp, keepAwake, haptic } from './fx.js';
 import { initAuction } from './auction.js';
 
 /* ================= Einstellungen ================= */
@@ -30,7 +30,7 @@ const myAcc = () => (cfg.account && ACC.accounts()[cfg.account]) || null;
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const buzz = (ms = 12) => { try { navigator.vibrate?.(ms); } catch {} };
+const buzz = (ms = 12) => haptic(ms);
 const appleUrl = u => typeof u === 'string' && /^https:\/\/([a-z0-9.-]+\.)?(mzstatic\.com|apple\.com|dzcdn\.net|deezer\.com)\//i.test(u) ? u : '';
 function toast(msg) {
   const t = document.createElement('div');
@@ -1278,6 +1278,7 @@ async function copy(text, msg) {
 /* ================= Ereignisse ================= */
 app.addEventListener('click', e => {
   const t = e.target;
+  if (t.closest('button, [data-act]')) buzz(8); // jedes Antippen spürbar
   const pb = t.closest('[data-play]');
   if (pb) {
     e.stopPropagation();

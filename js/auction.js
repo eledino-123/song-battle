@@ -107,6 +107,7 @@ export function initAuction(x) {
     if (msg.t === 'pass') pass(p);
   }
 
+  let lastHigh = '', lastSec = '';
   // Wird alle 250 ms aufgerufen (auch beim Gast, für Countdown-Anzeige)
   function tick() {
     const g = S.game;
@@ -114,6 +115,12 @@ export function initAuction(x) {
     const off = S.role === 'guest' ? S.clock : 0;
     if (g.phase === 'bid') {
       const left = Math.max(0, g.a.endsAt + off - Date.now());
+      // Jemand anders hat überboten → kurzes Vibrieren
+      const hk = g.a.idx + ':' + (g.a.high ? g.a.high.id + g.a.high.amount : '');
+      if (hk !== lastHigh) { if (g.a.high && g.a.high.id !== cfg.id && lastHigh.startsWith(g.a.idx + ':')) buzz(25); lastHigh = hk; }
+      // Letzte 3 Sekunden: jede Sekunde 3× kurz vibrieren
+      const sec = Math.ceil(left / 1000);
+      if (sec >= 1 && sec <= 3 && lastSec !== g.a.idx + ':' + sec) { lastSec = g.a.idx + ':' + sec; buzz([35, 60, 35, 60, 35]); }
       const el = document.getElementById('atime');
       if (el) {
         el.textContent = Math.ceil(left / 1000) + ' s';
@@ -130,7 +137,6 @@ export function initAuction(x) {
   function act(kind, amount) {
     const g = S.game;
     if (!g || g.phase !== 'bid') return;
-    buzz(kind === 'bid' ? 20 : 8);
     if (S.role === 'host') { const p = g.players.find(q => q.id === cfg.id); return kind === 'bid' ? bid(p, amount) : pass(p); }
     S.net?.send(kind === 'bid' ? { t: 'bid', amount } : { t: 'pass' });
   }
@@ -276,7 +282,7 @@ export function initAuction(x) {
       <p class="lbl">Gegenstände pro Person</p>
       <div class="seg" data-set="slots">${[3, 4, 5].map(n => `<button data-v="${n}" class="${s.slots === n ? 'on' : ''}">${n}</button>`).join('')}</div>
       <p class="lbl">Bietzeit pro Gegenstand</p>
-      <div class="seg" data-set="bidTime">${[6, 10, 15].map(n => `<button data-v="${n}" class="${s.bidTime === n ? 'on' : ''}">${n}s</button>`).join('')}</div>
+      <div class="seg" data-set="bidTime">${[10, 15, 30, 45].map(n => `<button data-v="${n}" class="${s.bidTime === n ? 'on' : ''}">${n}s</button>`).join('')}</div>
       <p class="hint">Jury: ${g.jury === 'ki' ? '🤖 KI-Jury (Claude)' : '🎛️ App-Jury · KI-Jury in den Einstellungen aktivieren'}</p>`;
   }
   function lobbyHint(g) {

@@ -6,6 +6,16 @@
 
 export const CHANGELOG = [
   {
+    version: 17,
+    date: '2026-12-12',
+    title: 'Vibration & längere Bietzeit',
+    items: [
+      ['📳', 'Vibration im Bieterduell', 'In den letzten 3 Sekunden vibriert es jede Sekunde 3× kurz. Wirst du überboten, gibt es ein kurzes Vibrieren.'],
+      ['👆', 'Jedes Antippen spürbar', 'Jeder Knopf gibt beim Drücken ein kurzes haptisches Feedback, in beiden Spielen.'],
+      ['⏱️', 'Mehr Bietzeit', 'In der Lobby jetzt auch 30 und 45 Sekunden pro Gegenstand.'],
+    ],
+  },
+  {
     version: 16,
     date: '2026-12-12',
     title: 'Neues Spiel: Bieterduell 🔨',
