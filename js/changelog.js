@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    version: 22,
+    date: '2026-12-12',
+    title: 'Klassiker-Modus & längere Tasten-Duelle',
+    items: [
+      ['🏆', 'Errate den Song: Klassiker', 'Neuer Modus in der Lobby: Die App wählt berühmte Lieder, die fast jeder kennt. Über 170 Klassiker aus Hip-Hop (Eminem, 50 Cent, 2Pac, Kanye, Deutschrap …), Pop (Michael Jackson, Rihanna, Bieber, Ariana …) und Welthits (Queen, ABBA, Nirvana …). Wählbar: Hip-Hop, Pop oder Alles.'],
+      ['⏱️', 'Tasten-Duell bis 1,5 Minuten', 'Apple gibt pro Lied nur 30 Sekunden frei. Darum läuft das Stück jetzt bis zu 3-mal hintereinander, und jeder Durchgang hat mehr Tasten. In der Lobby wählbar: 30 s, 1 Min. oder 1,5 Min.'],
+    ],
+  },
+  {
     version: 21,
     date: '2026-12-12',
     title: 'Neues Spiel: Tasten-Duell 🎹',

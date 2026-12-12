@@ -8,6 +8,11 @@ const COUNTDOWN_MS = 3000;   // 3-2-1 bevor der Song startet (damit alle Handys 
 // Künstler für die Zufalls-Songs der App (bekannte Hits, damit man eine Chance hat)
 const RAP = ['Capital Bra', 'Apache 207', 'Luciano', 'Bonez MC', 'RAF Camora', 'Gzuz', 'Shirin David', 'Ufo361', 'Samra', 'Haftbefehl', 'Sido', 'Cro', 'Kontra K', 'Pashanim', 'Ski Aggu', 'Nimo', 'Miksu', 'Drake', 'Travis Scott', 'Kendrick Lamar', 'Eminem', '50 Cent', 'Central Cee', 'Dave', 'Ninho', 'PNL', 'Jul', 'Lil Baby', 'Future', 'Kanye West', 'Nicki Minaj', 'Cardi B', 'Pop Smoke', 'Juice WRLD', 'Post Malone', 'Snoop Dogg', 'Tupac', 'The Notorious B.I.G.', 'Lil Nas X', 'Jack Harlow'];
 const POP = ['Justin Bieber', 'Ariana Grande', 'Taylor Swift', 'The Weeknd', 'Ed Sheeran', 'Dua Lipa', 'Billie Eilish', 'Olivia Rodrigo', 'Sabrina Carpenter', 'Harry Styles', 'Bruno Mars', 'Rihanna', 'Beyoncé', 'Lady Gaga', 'Miley Cyrus', 'Doja Cat', 'SZA', 'Tate McRae', 'Selena Gomez', 'Shawn Mendes', 'Charli xcx', 'Chappell Roan', 'Benson Boone', 'Teddy Swims', 'Coldplay', 'Imagine Dragons', 'Katy Perry', 'Sia', 'Calvin Harris', 'David Guetta', 'Shakira', 'Rosé', 'Lewis Capaldi', 'Sam Smith', 'Adele', 'Drake', 'Post Malone', 'Michael Jackson', 'Kesha', 'Avicii'];
+// Klassiker: berühmte Lieder, die fast jeder kennt [Titel, Artist]
+const C_RAP = [['In Da Club', '50 Cent'], ['Lose Yourself', 'Eminem'], ['Without Me', 'Eminem'], ['The Real Slim Shady', 'Eminem'], ['Still D.R.E.', 'Dr. Dre'], ['California Love', '2Pac'], ['Changes', '2Pac'], ['Juicy', 'The Notorious B.I.G.'], ['Hypnotize', 'The Notorious B.I.G.'], ['Gin and Juice', 'Snoop Dogg'], ['Drop It Like It\'s Hot', 'Snoop Dogg'], ['Empire State of Mind', 'JAY-Z'], ['99 Problems', 'JAY-Z'], ['Stronger', 'Kanye West'], ['Gold Digger', 'Kanye West'], ['Flashing Lights', 'Kanye West'], ['HUMBLE.', 'Kendrick Lamar'], ['Alright', 'Kendrick Lamar'], ['God\'s Plan', 'Drake'], ['Hotline Bling', 'Drake'], ['SICKO MODE', 'Travis Scott'], ['Gangsta\'s Paradise', 'Coolio'], ['Hey Ya!', 'OutKast'], ['Ms. Jackson', 'OutKast'], ['Hot in Herre', 'Nelly'], ['Lollipop', 'Lil Wayne'], ['Candy Shop', '50 Cent'], ['Ride Wit Me', 'Nelly'], ['Low', 'Flo Rida'], ['Super Bass', 'Nicki Minaj'], ['Bodak Yellow', 'Cardi B'], ['Old Town Road', 'Lil Nas X'], ['Rockstar', 'Post Malone'], ['Congratulations', 'Post Malone'], ['Lucid Dreams', 'Juice WRLD'], ['Mask Off', 'Future'], ['XO Tour Llif3', 'Lil Uzi Vert'], ['Black Beatles', 'Rae Sremmurd'], ['Mo Bamba', 'Sheck Wes'], ['Sweater Weather', 'The Neighbourhood'], ['Ruff Ryders\' Anthem', 'DMX'], ['Forgot About Dre', 'Dr. Dre'], ['Next Episode', 'Dr. Dre'], ['Regulate', 'Warren G'], ['Get Ur Freak On', 'Missy Elliott'], ['Big Pimpin\'', 'JAY-Z'], ['Mockingbird', 'Eminem'], ['Stan', 'Eminem'], ['Love The Way You Lie', 'Eminem'], ['Doo Wop (That Thing)', 'Ms. Lauryn Hill'], ['Ready or Not', 'Fugees'], ['Sing für meinen Saft', 'Haftbefehl'], ['Chabos wissen wer der Babo ist', 'Haftbefehl'], ['Roller', 'Apache 207'], ['Neymar', 'Ufo361'], ['Cadillac', 'MORTEL'], ['Ohne mein Team', 'Bonez MC'], ['Mosquito', 'Capital Bra'], ['Easy', 'Cro'], ['Astronaut', 'Sido'], ['Mein Block', 'Sido']];
+const C_POP = [['Billie Jean', 'Michael Jackson'], ['Thriller', 'Michael Jackson'], ['Beat It', 'Michael Jackson'], ['Like a Prayer', 'Madonna'], ['...Baby One More Time', 'Britney Spears'], ['Toxic', 'Britney Spears'], ['Crazy in Love', 'Beyoncé'], ['Single Ladies (Put a Ring on It)', 'Beyoncé'], ['Umbrella', 'Rihanna'], ['Diamonds', 'Rihanna'], ['We Found Love', 'Rihanna'], ['Poker Face', 'Lady Gaga'], ['Bad Romance', 'Lady Gaga'], ['Rolling in the Deep', 'Adele'], ['Someone Like You', 'Adele'], ['Hello', 'Adele'], ['Shape of You', 'Ed Sheeran'], ['Perfect', 'Ed Sheeran'], ['Uptown Funk', 'Mark Ronson'], ['Just the Way You Are', 'Bruno Mars'], ['Locked out of Heaven', 'Bruno Mars'], ['Blinding Lights', 'The Weeknd'], ['Starboy', 'The Weeknd'], ['Shake It Off', 'Taylor Swift'], ['Blank Space', 'Taylor Swift'], ['Love Story', 'Taylor Swift'], ['Firework', 'Katy Perry'], ['Roar', 'Katy Perry'], ['Baby', 'Justin Bieber'], ['Sorry', 'Justin Bieber'], ['Peaches', 'Justin Bieber'], ['thank u, next', 'Ariana Grande'], ['7 rings', 'Ariana Grande'], ['bad guy', 'Billie Eilish'], ['Levitating', 'Dua Lipa'], ['Don\'t Start Now', 'Dua Lipa'], ['drivers license', 'Olivia Rodrigo'], ['As It Was', 'Harry Styles'], ['Watermelon Sugar', 'Harry Styles'], ['Flowers', 'Miley Cyrus'], ['Wrecking Ball', 'Miley Cyrus'], ['Espresso', 'Sabrina Carpenter'], ['Happy', 'Pharrell Williams'], ['Get Lucky', 'Daft Punk'], ['Call Me Maybe', 'Carly Rae Jepsen'], ['Party Rock Anthem', 'LMFAO'], ['I Gotta Feeling', 'The Black Eyed Peas'], ['Hips Don\'t Lie', 'Shakira'], ['Waka Waka (This Time for Africa)', 'Shakira'], ['Despacito', 'Luis Fonsi'], ['Halo', 'Beyoncé'], ['Viva La Vida', 'Coldplay'], ['Yellow', 'Coldplay'], ['Believer', 'Imagine Dragons'], ['Radioactive', 'Imagine Dragons'], ['Counting Stars', 'OneRepublic'], ['Wake Me Up', 'Avicii'], ['Levels', 'Avicii'], ['Titanium', 'David Guetta'], ['Summer', 'Calvin Harris'], ['Cheap Thrills', 'Sia'], ['Chandelier', 'Sia'], ['Dance Monkey', 'Tones And I'], ['Stay', 'The Kid LAROI'], ['Somebody That I Used to Know', 'Gotye'], ['Rolling Stone', 'Shakira']];
+const C_WORLD = [['Bohemian Rhapsody', 'Queen'], ['We Will Rock You', 'Queen'], ['Another One Bites the Dust', 'Queen'], ['Smells Like Teen Spirit', 'Nirvana'], ['Sweet Child O\' Mine', 'Guns N\' Roses'], ['Livin\' on a Prayer', 'Bon Jovi'], ['Africa', 'TOTO'], ['Take on Me', 'a-ha'], ['Don\'t Stop Believin\'', 'Journey'], ['Hotel California', 'Eagles'], ['Wonderwall', 'Oasis'], ['Mr. Brightside', 'The Killers'], ['Seven Nation Army', 'The White Stripes'], ['In the End', 'Linkin Park'], ['Numb', 'Linkin Park'], ['Eye of the Tiger', 'Survivor'], ['Highway to Hell', 'AC/DC'], ['Thunderstruck', 'AC/DC'], ['Dancing Queen', 'ABBA'], ['Mamma Mia', 'ABBA'], ['Stayin\' Alive', 'Bee Gees'], ['I Will Survive', 'Gloria Gaynor'], ['September', 'Earth, Wind & Fire'], ['Superstition', 'Stevie Wonder'], ['Imagine', 'John Lennon'], ['Hey Jude', 'The Beatles'], ['Let It Be', 'The Beatles'], ['Satisfaction', 'The Rolling Stones'], ['Every Breath You Take', 'The Police'], ['Sweet Dreams (Are Made of This)', 'Eurythmics'], ['Girls Just Want to Have Fun', 'Cyndi Lauper'], ['I Wanna Dance with Somebody', 'Whitney Houston'], ['I Will Always Love You', 'Whitney Houston'], ['My Heart Will Go On', 'Celine Dion'], ['Rhythm Is a Dancer', 'SNAP!'], ['Blue (Da Ba Dee)', 'Eiffel 65'], ['Mr. Vain', 'Culture Beat'], ['Atemlos durch die Nacht', 'Helene Fischer'], ['99 Luftballons', 'Nena'], ['Major Tom', 'Peter Schilling'], ['Du hast', 'Rammstein'], ['Sonne', 'Rammstein'], ['Lemon Tree', 'Fool\'s Garden'], ['Macarena', 'Los Del Rio'], ['Gangnam Style', 'PSY'], ['Shallow', 'Lady Gaga'], ['Feel Good Inc.', 'Gorillaz'], ['Seven Nation Army', 'The White Stripes']];
+const classicsFor = pack => pack === 'rap' ? C_RAP : pack === 'pop' ? C_POP : [...C_RAP, ...C_POP, ...C_WORLD];
 const artistsFor = pack => pack === 'pop' ? POP : pack === 'mix' ? [...new Set([...RAP, ...POP])] : RAP;
 
 // Vergleich: Titel ohne Klammern, „feat.“, „- Remastered“, Akzente und Sonderzeichen
@@ -38,7 +43,7 @@ export function initQuiz(x) {
   const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const active = g => g.players.filter(p => !p.left);
   const off = () => S.role === 'guest' ? S.clock : 0;
-  const byPlayers = g => g.settings.qSource !== 'app';
+  const byPlayers = g => (g.settings.qSource || 'players') === 'players';
   // Wer darf beim aktuellen Song raten? Alle außer dem, der ihn ausgesucht hat.
   const guessers = g => active(g).filter(p => p.id !== g.q?.from);
   const doneFor = (g, id) => { const st = g.q.g[id]; return st && (st.ok || st.tries >= MAX_TRIES); };
@@ -83,8 +88,23 @@ export function initQuiz(x) {
     sync();
     loading = true;
     const want = g.settings.qSongs || 10;
-    const pool = shuffle(artistsFor(g.settings.pack));
     const got = [], seen = new Set();
+    if (g.settings.qSource === 'classics') {
+      // Klassiker: genau dieses Lied suchen (Titel + Artist müssen passen)
+      const pool = shuffle(classicsFor(g.settings.pack));
+      for (let i = 0; i < pool.length && got.length < want; i += 6) {
+        const batch = pool.slice(i, i + 6);
+        const lists = await Promise.all(batch.map(([t, a]) => searchSongs(`${t} ${a}`, cfg.store).catch(() => [])));
+        lists.forEach((list, k) => {
+          const [t, a] = batch[k];
+          if (got.length >= want || seen.has(normTitle(t))) return;
+          const s = list.find(x => x.preview && sameArtist(x.artist, a) && normTitle(x.title) === normTitle(t))
+            || list.find(x => x.preview && sameArtist(x.artist, a) && normTitle(x.title).startsWith(normTitle(t)));
+          if (s) { seen.add(normTitle(t)); got.push({ from: null, song: cleanSong(s) }); }
+        });
+      }
+    }
+    const pool = g.settings.qSource === 'classics' ? [] : shuffle(artistsFor(g.settings.pack));
     for (let i = 0; i < pool.length && got.length < want; i += 6) {
       const batch = pool.slice(i, i + 6);
       const lists = await Promise.all(batch.map(a => searchSongs(a, cfg.store).catch(() => [])));
@@ -334,14 +354,14 @@ export function initQuiz(x) {
 
   function vLoad() {
     const g = S.game;
-    return `<section class="screen center-screen"><div class="bigicon pulse">🎧</div><h2>${byPlayers(g) ? 'Songs werden gemischt…' : 'Die App sucht Hits aus…'}</h2><p class="hint">Gleich geht's los. Ohren auf!</p></section>`;
+    return `<section class="screen center-screen"><div class="bigicon pulse">🎧</div><h2>${byPlayers(g) ? 'Songs werden gemischt…' : g.settings.qSource === 'classics' ? 'Die App sucht Klassiker aus…' : 'Die App sucht Hits aus…'}</h2><p class="hint">Gleich geht's los. Ohren auf!</p></section>`;
   }
 
   function vGuess() {
     const g = S.game, q = g.q;
     const st = q.g[cfg.id];
     const mine = q.from === cfg.id;
-    const from = q.from ? `<span class="jbadge">Song von ${pname(g, q.from)}</span>` : '<span class="jbadge">🎲 Zufallssong</span>';
+    const from = q.from ? `<span class="jbadge">Song von ${pname(g, q.from)}</span>` : (g.settings.qSource === 'classics' ? '<span class="jbadge">🏆 Klassiker</span>' : '<span class="jbadge">🎲 Zufallssong</span>');
     let body;
     if (mine) body = `<div class="card center qmine">🤫 <b>Das ist dein Song.</b><p class="hint">Schau zu, wer ihn erkennt. Pro Treffer +15 für dich.</p></div>`;
     else if (!g.players.find(p => p.id === cfg.id && !p.left)) body = `<p class="hint center">Du schaust zu.</p>`;
@@ -439,15 +459,15 @@ export function initQuiz(x) {
     const seg = (k, opts, cur) => `<div class="seg" data-set="${k}">${opts.map(([v, l]) => `<button data-v="${v}" class="${cur === v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
     return `
       <p class="lbl">Wer sucht die Songs aus?</p>
-      ${seg('qSource', [['players', '🤫 Die Spieler'], ['app', '🎲 Die App']], s.qSource || 'players')}
-      <p class="hint">${byPlayers(g) ? 'Jeder sucht heimlich einen Song aus Apple Music, die anderen müssen ihn erraten.' : 'Die App spielt zufällige Hits. Alle raten gleichzeitig.'}</p>
+      ${seg('qSource', [['players', '🤫 Spieler'], ['classics', '🏆 Klassiker'], ['app', '🎲 Zufalls-Hits']], s.qSource || 'players')}
+      <p class="hint">${byPlayers(g) ? 'Jeder sucht heimlich einen Song aus Apple Music, die anderen müssen ihn erraten.' : s.qSource === 'classics' ? 'Die App wählt berühmte Lieder, die fast jeder kennt: Hip-Hop-Klassiker, Pop-Hits und Welthits. Alle raten gleichzeitig.' : 'Die App spielt zufällige Hits bekannter Artists. Alle raten gleichzeitig.'}</p>
       ${byPlayers(g) ? `
       <p class="lbl">Runden (jeder wählt pro Runde einen Song)</p>
       ${seg('qRounds', [[1, '1'], [2, '2'], [3, '3'], [5, '5']], s.qRounds || 2)}
       <p class="lbl">Zeit zum Aussuchen</p>
       ${seg('time', [[45, '45s'], [60, '60s'], [90, '90s'], [120, '2m']], s.time)}` : `
       <p class="lbl">Musik</p>
-      ${seg('pack', [['rap', '🎤 Rap'], ['pop', '📱 Pop'], ['mix', '🔀 Mix']], s.pack || 'rap')}
+      ${seg('pack', s.qSource === 'classics' ? [['rap', '🎤 Hip-Hop'], ['pop', '📱 Pop'], ['mix', '🌍 Alles']] : [['rap', '🎤 Rap'], ['pop', '📱 Pop'], ['mix', '🔀 Mix']], s.pack || 'rap')}
       <p class="lbl">Anzahl Songs</p>
       ${seg('qSongs', [[5, '5'], [10, '10'], [15, '15'], [20, '20']], s.qSongs || 10)}`}
       <p class="lbl">Zeit zum Raten</p>
@@ -455,7 +475,7 @@ export function initQuiz(x) {
   }
   function lobbyHint(g) {
     const s = g.settings;
-    return `🎧 Errate den Song · ${byPlayers(g) ? `🤫 Spieler wählen · ${s.qRounds || 2} ${(s.qRounds || 2) === 1 ? 'Runde' : 'Runden'}` : `🎲 ${s.qSongs || 10} Zufallssongs`} · ${s.qTime || 20}s zum Raten`;
+    return `🎧 Errate den Song · ${byPlayers(g) ? `🤫 Spieler wählen · ${s.qRounds || 2} ${(s.qRounds || 2) === 1 ? 'Runde' : 'Runden'}` : s.qSource === 'classics' ? `🏆 ${s.qSongs || 10} Klassiker` : `🎲 ${s.qSongs || 10} Zufallssongs`} · ${s.qTime || 20}s zum Raten`;
   }
 
   return {

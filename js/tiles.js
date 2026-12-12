@@ -42,11 +42,11 @@ export function beatTimes(audio, diff = 'normal') {
 }
 
 // Aus Schlägen eine Tastenfolge machen: [Zeit in ms, Spur 0–3]
-export function makeChart(times, diff, seed, dur = 30) {
+export function makeChart(times, diff, seed, dur = 30, from = 1.6) {
   const d = DIFF[diff] || DIFF.normal;
-  let ts = times.filter(t => t >= 1.6 && t <= dur - 0.8);
+  let ts = times.filter(t => t >= from && t <= dur - 0.8);
   // Ohne brauchbare Schläge (Hörprobe nicht ladbar): gleichmäßiger Takt
-  if (ts.length < dur / 3) { ts = []; const step = Math.max(d.gap, 0.5); for (let t = 1.6; t <= dur - 0.8; t += step) ts.push(+t.toFixed(3)); }
+  if (ts.length < dur / 3) { ts = []; const step = Math.max(d.gap, 0.5); for (let t = from; t <= dur - 0.8; t += step) ts.push(+t.toFixed(3)); }
   // Lange Pausen auffüllen, damit es nie langweilig wird
   const filled = [];
   for (let i = 0; i < ts.length; i++) {
@@ -114,10 +114,20 @@ export function initTiles(x) {
     const diff = g.settings.tDiff || 'normal';
     const audio = await Promise.race([decodeMono(song.preview), new Promise(r => setTimeout(() => r(null), 8000))]);
     if (S.game !== g || g.phase !== 'tload') return;
-    const dur = Math.min(30, audio?.duration || 30);
-    const notes = makeChart(audio ? beatTimes(audio, diff) : [], diff, song.id + diff, dur);
+    const pass = Math.min(31, audio?.duration || 30);
+    // Mehrere Durchgänge hintereinander (Apple gibt nur 30 s frei): jeder Durchgang wird dichter
+    const L = Math.max(1, Math.min(3, g.settings.tLen || 3));
+    const order = ['easy', 'normal', 'hard'];
+    const notes = [];
+    for (let k = 0; k < L; k++) {
+      const dk = order[Math.min(2, order.indexOf(diff) + k)];
+      // ab dem 2. Durchgang geht es ohne Pause weiter
+      const part = makeChart(audio ? beatTimes(audio, dk) : [], dk, song.id + dk + k, pass, k ? 0.4 : 1.6);
+      part.forEach(([ms, lane]) => notes.push([ms + Math.round(k * pass * 1000), lane]));
+    }
+    const dur = pass * L;
     const now = Date.now();
-    g.t.chart = { notes, dur, diff, real: !!audio };
+    g.t.chart = { notes, dur, pass, passes: L, diff, real: !!audio };
     g.t.startsAt = now + COUNTDOWN_MS;
     g.t.endsAt = now + COUNTDOWN_MS + dur * 1000;
     g.t.live = {};
@@ -183,7 +193,9 @@ export function initTiles(x) {
   function songTime() {
     const g = S.game;
     const wall = (Date.now() - (g.t.startsAt + off())) / 1000;
-    const pos = deck.url === g.t.prop.song.preview ? deck.pos() : -1;
+    const P = g.t.chart.pass || g.t.chart.dur;
+    const raw = deck.url === g.t.prop.song.preview ? deck.pos() : -1;
+    const pos = raw >= 0 ? raw + Math.max(0, Math.floor(wall / P)) * P : -1;
     // Audio-Position ist genauer; nur nehmen, wenn sie plausibel zur Uhr passt
     return pos >= 0 && Math.abs(pos - wall) < 0.6 ? pos : wall;
   }
@@ -233,7 +245,14 @@ export function initTiles(x) {
     if (!play || !g || g.phase !== 'tplay' || !cv?.isConnected) return;
     const t = songTime();
     // Musik genau zum Start (bei Verspätung an der richtigen Stelle einsteigen)
-    if (!play.music && t >= -0.05) { play.music = true; playSong(g.t.prop.song, 0, Math.max(0, t)); }
+    const P = g.t.chart.pass || g.t.chart.dur;
+    const k = Math.floor(Math.max(0, t) / P);
+    if (t >= -0.05 && k < (g.t.chart.passes || 1) && play.pass !== k) {
+      const first = play.pass === undefined;
+      play.pass = k; play.music = true;
+      playSong(g.t.prop.song, first ? 0 : 120, Math.max(0, t - k * P));
+      if (k > 0) { judge(`⚡ DURCHGANG ${k + 1}/${g.t.chart.passes}`, 'combo'); if (!cfg.mute) beep([[523, 0, .08], [784, .1, .12]], .1); }
+    }
     // verpasste Tasten
     for (const n of play.notes) {
       if (n.t > t - WIN.good) break;
@@ -355,7 +374,7 @@ export function initTiles(x) {
   }
   function resume() {
     const g = S.game;
-    if (g?.kind === 'tiles' && g.phase === 'tplay' && play && !cfg.mute) { const t = songTime(); if (t > 0 && t < g.t.chart.dur) playSong(g.t.prop.song, 200, t); }
+    if (g?.kind === 'tiles' && g.phase === 'tplay' && play && !cfg.mute) { const t = songTime(), P = g.t.chart.pass || g.t.chart.dur; if (t > 0 && t < g.t.chart.dur) playSong(g.t.prop.song, 200, t % P); }
   }
 
   /* ---------- Ansichten ---------- */
@@ -440,11 +459,15 @@ export function initTiles(x) {
 
   function lobbySettings(g) {
     const s = g.settings;
-    return `<p class="lbl">Schwierigkeit</p>
+    const len = s.tLen || 3;
+    return `<p class="lbl">Länge</p>
+      <div class="seg" data-set="tLen">${[[1, '30 s'], [2, '1 Min.'], [3, '1,5 Min.']].map(([v, l]) => `<button data-v="${v}" class="${len === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <p class="hint">Apple gibt pro Lied nur 30 Sekunden frei. Für längere Duelle läuft das Stück mehrmals hintereinander, jeder Durchgang mit mehr Tasten.</p>
+      <p class="lbl">Schwierigkeit</p>
       <div class="seg" data-set="tDiff">${Object.entries(DIFF).map(([k, d]) => `<button data-v="${k}" class="${(s.tDiff || 'normal') === k ? 'on' : ''}">${d.label}</button>`).join('')}</div>
       <p class="hint">Ihr wählt zusammen ein Lied aus Apple Music. Einer schlägt vor, der andere spielt mit oder schlägt ein anderes vor. Dann spielt ihr gleichzeitig dieselben Tasten: wer mehr Punkte holt, gewinnt das Lied.</p>`;
   }
-  const lobbyHint = g => `🎹 Tasten-Duell · ${(DIFF[g.settings.tDiff] || DIFF.normal).label} · Lied selbst wählen`;
+  const lobbyHint = g => `🎹 Tasten-Duell · ${(DIFF[g.settings.tDiff] || DIFF.normal).label} · ${['', '30 s', '1 Min.', '1,5 Min.'][g.settings.tLen || 3]} · Lied selbst wählen`;
 
   return { start, message, tick, view, key, patch, after, propose: myPropose, accept: myAccept, next, end, resume, lobbySettings, lobbyHint, reset: () => { play = null; } };
 }

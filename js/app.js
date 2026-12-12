@@ -15,7 +15,7 @@ const KEY = 'songbattle.v1';
 const AVATARS = ['😎', '🦁', '🐺', '🦊', '🐸', '👽', '🤖', '👑', '🔥', '💀', '🐉', '🦈', '🥷', '🧛', '🐼', '🦄', '🎧', '🍕'];
 const cfg = Object.assign({
   name: '', avatar: AVATARS[Math.floor(Math.random() * AVATARS.length)],
-  store: 'DE', apiKey: '', rounds: 5, time: 90, game: 'song', aTheme: 'random', budget: 20, slots: 3, bidTime: 10, qSource: 'players', qRounds: 2, qSongs: 10, qTime: 20, tDiff: 'normal', vote: true, jokers: false, teams: false, themeMode: 'choose', pack: 'rap', mode: 'rounds', target: 5, mute: false, transition: true, recent: [], account: '',
+  store: 'DE', apiKey: '', rounds: 5, time: 90, game: 'song', aTheme: 'random', budget: 20, slots: 3, bidTime: 10, qSource: 'players', qRounds: 2, qSongs: 10, qTime: 20, tDiff: 'normal', tLen: 3, vote: true, jokers: false, teams: false, themeMode: 'choose', pack: 'rap', mode: 'rounds', target: 5, mute: false, transition: true, recent: [], account: '',
 }, JSON.parse(localStorage.getItem(KEY) || '{}'));
 // Spieler-ID pro Tab: so kann man zum Testen in zwei Tabs gegeneinander spielen.
 // Sie überlebt ein Neuladen, damit man nach einem Reload wieder im selben Spiel landet.
@@ -95,7 +95,7 @@ function newGame(code) {
   return {
     code, phase: 'lobby', hostId: cfg.id, kind: GAMES.includes(cfg.game) ? cfg.game : 'song',
     players: [{ id: cfg.id, name: cfg.name, avatar: cfg.avatar, acc: myAcc()?.u || null, score: 0, wins: 0, online: true, picked: false, last: 0 }],
-    settings: { rounds: cfg.rounds, time: cfg.time, themeMode: cfg.themeMode, pack: cfg.pack || 'rap', mode: cfg.mode, target: cfg.target, aTheme: cfg.aTheme || 'random', budget: cfg.budget || 20, slots: cfg.slots || 3, bidTime: cfg.bidTime || 10, qSource: cfg.qSource || 'players', qRounds: cfg.qRounds || 2, qSongs: cfg.qSongs || 10, qTime: cfg.qTime || 20, tDiff: cfg.tDiff || 'normal', vote: cfg.vote !== false, jokers: !!cfg.jokers, teams: !!cfg.teams },
+    settings: { rounds: cfg.rounds, time: cfg.time, themeMode: cfg.themeMode, pack: cfg.pack || 'rap', mode: cfg.mode, target: cfg.target, aTheme: cfg.aTheme || 'random', budget: cfg.budget || 20, slots: cfg.slots || 3, bidTime: cfg.bidTime || 10, qSource: cfg.qSource || 'players', qRounds: cfg.qRounds || 2, qSongs: cfg.qSongs || 10, qTime: cfg.qTime || 20, tDiff: cfg.tDiff || 'normal', tLen: cfg.tLen || 3, vote: cfg.vote !== false, jokers: !!cfg.jokers, teams: !!cfg.teams },
     jury: cfg.apiKey ? 'ki' : 'app',
     round: 0, theme: null, usedThemes: [], suggestions: [],
     results: [], revealIdx: 0, history: [], endsAt: 0, ts: Date.now(),
@@ -557,7 +557,7 @@ async function startHosting(saved) {
     S.myPick = H.picks.get(cfg.id) || null;
     // Nach dem Neuladen bekommen alle 30 s Zeit, sich wieder zu melden
     S.game.players.forEach(p => { if (p.id !== cfg.id) H.seen.set(p.id, Date.now()); });
-    S.game.settings = { themeMode: 'choose', pack: 'rap', mode: 'rounds', target: 5, aTheme: 'random', budget: 20, slots: 3, bidTime: 10, qSource: 'players', qRounds: 2, qSongs: 10, qTime: 20, tDiff: 'normal', vote: true, jokers: false, teams: false, ...S.game.settings };
+    S.game.settings = { themeMode: 'choose', pack: 'rap', mode: 'rounds', target: 5, aTheme: 'random', budget: 20, slots: 3, bidTime: 10, qSource: 'players', qRounds: 2, qSongs: 10, qTime: 20, tDiff: 'normal', tLen: 3, vote: true, jokers: false, teams: false, ...S.game.settings };
     QZ.restore(saved.quiz);
     const ph = S.game.phase;
     if (ph === 'judging') { S.game.phase = 'listen'; setTimeout(hostVerdict, 0); }
