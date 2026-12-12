@@ -111,8 +111,10 @@ export async function hostRoom({ code, message, status }) {
     publish(game) {
       client.publish(topic(code, 'state'), JSON.stringify(game), { qos: 1, retain: true });
     },
-    close() {
+    close(keep = false) {
       unwatch();
+      // keep: Endstand liegen lassen (z. B. Host gibt auf → Mitspieler sieht noch seinen Sieg)
+      if (keep) { setTimeout(() => client.end(), 300); return; }
       // Raum als beendet markieren (bleibt als kleine Nachricht liegen, damit Nachzügler es sehen)
       client.publish(topic(code, 'state'), JSON.stringify({ closed: true, ts: Date.now() }), { qos: 1, retain: true }, () => client.end());
       setTimeout(() => client.end(true), 1500);

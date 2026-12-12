@@ -6,6 +6,16 @@
 
 export const CHANGELOG = [
   {
+    version: 15,
+    date: '2026-12-12',
+    title: 'Aufgeben & Freunde einladen',
+    items: [
+      ['🏳️', 'Runde verlassen', 'Unten im Spiel gibt es jetzt „Runde verlassen“. Bleibt danach nur noch einer übrig, gewinnt er automatisch. Das zählt auch in der ewigen Bilanz.'],
+      ['👥', 'Mehr als 2 Spieler', 'Gibt jemand auf, spielen die anderen einfach ohne ihn weiter. Verlässt der Host die Runde, endet das Spiel und die anderen sehen noch ihren Sieg.'],
+      ['💌', 'Spiel mit Freunden teilen', 'In den Einstellungen unter „Freunde einladen“: Link per WhatsApp, Insta oder SMS verschicken oder einfach kopieren.'],
+    ],
+  },
+  {
     version: 14,
     date: '2026-12-12',
     title: 'Neuer Modus: Pop & TikTok',

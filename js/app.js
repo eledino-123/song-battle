@@ -131,6 +131,7 @@ function hostMessage(msg) {
   }
   if (!p) return;
   if (!p.online || p.left) { p.online = true; p.left = false; sync(); }
+  if (msg.t === 'forfeit') { p.left = true; p.forfeit = true; p.online = false; H.seen.delete(id); hostAfterForfeit(p.name); return; }
   if (msg.t === 'pick') hostSetPick(id, msg.song);
   if (msg.t === 'h2h' && p.acc && msg.table && typeof msg.table === 'object' && JSON.stringify(msg.table).length < 60000) {
     g.h2h = g.h2h || {};
@@ -182,6 +183,43 @@ function hostSetPick(pid, song) {
   if (p.picked === !!song && before === song?.id) return; // doppelt angekommen
   p.picked = !!song;
   if (!hostCheckAllPicked()) sync();
+}
+
+/* ================= Aufgeben ================= */
+// Jemand hat aufgegeben: Bleibt nur noch einer übrig, gewinnt er automatisch.
+function hostAfterForfeit(name) {
+  const g = S.game;
+  if (!g || g.phase === 'lobby' || g.phase === 'final') return;
+  const active = g.players.filter(p => !p.left);
+  if (active.length > 1) { toast(`🏳️ ${name} hat aufgegeben`); sync(); hostCheckAllPicked(); return; }
+  hostEndByForfeit(name);
+}
+function hostEndByForfeit(name) {
+  const g = S.game;
+  clearTimeout(H.timer);
+  H.verdict = null;
+  g.forfeit = { by: name };
+  g.phase = 'final';
+  sync(true);
+}
+function forfeit() {
+  const g = S.game;
+  if (!g) return;
+  const me = g.players.find(p => p.id === cfg.id);
+  if (S.role === 'host') {
+    // Host gibt auf → Spiel endet, die anderen sehen noch den Endstand
+    if (me) Object.assign(me, { left: true, forfeit: true, online: false });
+    hostEndByForfeit(me?.name || 'Host');
+    if (myAcc()) settleFinal(g);
+    setTimeout(() => { leave(true); toast('🏳️ Du hast aufgegeben.'); }, 900);
+    return;
+  }
+  // Gast: eigene Niederlage in die ewige Bilanz eintragen, wenn genau ein Gegner übrig ist
+  const acc = myAcc();
+  const rest = g.players.filter(p => p.id !== cfg.id && !p.left);
+  if (acc && g.gid && rest.length === 1 && rest[0].acc && rest[0].acc !== acc.u) ACC.recordGame(acc.u, g.gid, [{ acc: rest[0].acc, name: rest[0].name }], rest[0].acc);
+  S.net?.send({ t: 'forfeit' });
+  setTimeout(() => { leave(); toast('🏳️ Du hast aufgegeben.'); }, 400);
 }
 
 function hostCheckAllPicked() {
@@ -435,8 +473,8 @@ function setConn(st) {
   if (st === 'online') { if (S.role === 'guest') hello(true); if (S.role === 'host' && S.game) sync(true); }
 }
 
-function leave() {
-  try { S.net?.close(); } catch {}
+function leave(keep = false) {
+  try { S.net?.close(keep); } catch {}
   clearTimeout(H.timer); clearInterval(H.beat); clearInterval(guestPing);
   player.stop();
   Object.assign(S, { role: null, net: null, game: null, myPick: null, screen: 'home', conn: 'online' });
@@ -596,6 +634,11 @@ function vSettings() {
       <button class="srow" data-act="settransition"><span>🔀</span><div><b>Übergang zwischen den Songs</b><small>Überblenden wie ein DJ, mit Riser-Sound und Animation</small></div><i class="sw ${cfg.transition ? 'on' : ''}"></i></button>
     </div>
     <button class="btn primary" data-act="savesettings">Speichern</button>
+    <div class="card">
+      <p class="lbl">Freunde einladen</p>
+      <button class="srow" data-act="shareapp"><span>💌</span><div><b>Spiel mit Freunden teilen</b><small>Link per WhatsApp, Insta, SMS … verschicken</small></div><i>›</i></button>
+      <button class="srow" data-act="copyapp"><span>🔗</span><div><b>Link kopieren</b><small class="applink">${esc(appLink())}</small></div><i>⧉</i></button>
+    </div>
     <div class="card">
       <p class="lbl">App</p>
       <button class="srow" data-act="news"><span>📰</span><div><b>Was ist neu</b><small>Version ${CHANGELOG[0].version} · ${esc(CHANGELOG[0].title)}</small></div><i>›</i></button>
@@ -899,7 +942,7 @@ function vReveal() {
   </section>`;
 }
 
-const ranked = g => [...g.players].sort((a, b) => winsMode(g) ? (b.wins || 0) - (a.wins || 0) || b.score - a.score : b.score - a.score);
+const ranked = g => [...g.players].sort((a, b) => (g.forfeit ? (a.left ? 1 : 0) - (b.left ? 1 : 0) : 0) || (winsMode(g) ? (b.wins || 0) - (a.wins || 0) || b.score - a.score : b.score - a.score));
 function scoreTable(g) {
   const w = winsMode(g);
   return `<ol class="table">${ranked(g).map((p, i) => `<li class="${p.id === cfg.id ? 'me' : ''}"><span class="rk">${i + 1}</span>${avatarEl(p)}<span class="pn">${esc(p.name)}</span>${w
@@ -918,6 +961,7 @@ function gameWinner(g) {
   const list = ranked(g);
   if (!list.length) return '=';
   const a = list[0], b = list[1];
+  if (g.forfeit) return a.left ? '=' : (a.acc || '_');
   const tie = b && (winsMode(g) ? (a.wins || 0) === (b.wins || 0) && a.score === b.score : a.score === b.score);
   return tie ? '=' : (a.acc || '_');
 }
@@ -961,6 +1005,7 @@ function vFinal() {
   return `
   <section class="screen final">
     <h2 class="h-center">🏆 Endergebnis</h2>
+    ${g.forfeit ? `<div class="card center forfeit">🏳️ <b>${esc(g.forfeit.by)}</b> hat aufgegeben${ranked(g)[0] && !ranked(g)[0].left ? ` – <b>${esc(ranked(g)[0].name)}</b> gewinnt automatisch!` : '.'}</div>` : ''}
     <div class="podium">${pod.map((p, i) => p ? `<div class="pd p${[2, 1, 3][i]}">${avatarEl(p, 'big')}<b>${esc(p.name)}</b><span>${winsMode(g) ? (p.wins || 0) + ' 🏆' : p.score}</span><div class="block">${[2, 1, 3][i]}</div></div>` : '<div class="pd"></div>').join('')}</div>
     <div class="card">${scoreTable(g)}</div>
     ${rivalCard(g)}
@@ -1043,6 +1088,7 @@ function render() {
     if (g.phase === 'judging' && player.current) { deck.fadeOut(cfg.transition ? 1500 : 100); player.fadeOut(800); }
     else if (!['reveal', 'pick', 'listen', 'judging'].includes(g.phase)) player.stop();
   }
+  if (S.game && !['lobby', 'final'].includes(S.game.phase)) html = html.replace(/<\/section>\s*$/, `<button class="quit" data-act="forfeit">🏳️ Runde verlassen</button></section>`);
   const scroll = key === lastKey ? window.scrollY : 0;
   app.innerHTML = html;
   const changed = key !== lastKey;
@@ -1113,7 +1159,7 @@ document.body.appendChild(banner);
 function updateConnBanner() {
   let msg = '';
   if (S.role && S.conn !== 'online') msg = '📡 Verbindung weg – verbinde neu…';
-  else if (S.role === 'guest' && S.game?.ts && Date.now() - S.clock - S.game.ts > 25000) msg = '⏳ Host ist gerade nicht erreichbar – warte…';
+  else if (S.role === 'guest' && S.game?.phase !== 'final' && S.game?.ts && Date.now() - S.clock - S.game.ts > 25000) msg = '⏳ Host ist gerade nicht erreichbar – warte…';
   if (banner.textContent !== msg) banner.textContent = msg;
   banner.classList.toggle('on', !!msg);
 }
@@ -1175,6 +1221,7 @@ function confirmSong(s) {
 }
 
 /* ================= Einladen ================= */
+function appLink() { return location.origin + location.pathname.replace(/index\.html$/, ''); }
 function inviteLink() {
   const u = new URL(location.href);
   u.search = '';
@@ -1246,6 +1293,20 @@ app.addEventListener('click', e => {
       else copy(url, 'Einladungslink kopiert');
     },
     copylink: () => copy(inviteLink(), 'Einladungslink kopiert'),
+    forfeit: () => {
+      const g = S.game;
+      if (!g || g.phase === 'lobby' || g.phase === 'final') return;
+      const rest = g.players.filter(p => p.id !== cfg.id && !p.left);
+      const msg = S.role === 'host' ? 'Runde verlassen? Das Spiel endet für alle und die anderen gewinnen.'
+        : rest.length === 1 ? `Runde verlassen? ${rest[0].name} gewinnt dann automatisch.` : 'Runde verlassen? Die anderen spielen ohne dich weiter.';
+      if (confirm(msg)) forfeit();
+    },
+    shareapp: async () => {
+      const url = appLink();
+      if (navigator.share) { try { await navigator.share({ title: 'Song Battle', text: 'Spiel Song Battle mit mir! 🎤 Thema, Song, Jury: wer hat den besseren Musikgeschmack?', url }); return; } catch (e) { if (e?.name === 'AbortError') return; } }
+      copy(url, 'Link kopiert – jetzt einfach teilen');
+    },
+    copyapp: () => copy(appLink(), 'Link kopiert – jetzt einfach teilen'),
     copycode: () => copy(S.game.code, 'Code kopiert'),
     start: () => { if (S.game.players.length >= 2) { S.game.gid = S.game.code + Date.now().toString(36); hostThemePhase(); } },
     reroll: () => { if (S.game.phase === 'theme') hostSpin(); },

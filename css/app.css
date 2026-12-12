@@ -412,3 +412,9 @@ input { transition: border-color .2s, box-shadow .25s, background .2s; }
 .theme-screen > .jackpot, .theme-screen.enter > .jackpot { animation: slotIn .5s cubic-bezier(.2,.8,.2,1) var(--d) both; }
 .theme-screen > .slot-after, .theme-screen.enter > .slot-after { animation: slotIn .4s cubic-bezier(.2,.8,.2,1) var(--d) both; }
 .theme-screen .slot-opt { animation: slotIn .45s cubic-bezier(.2,.8,.2,1) var(--d) both; }
+
+/* Aufgeben & Teilen */
+.quit { align-self: center; margin-top: 4px; padding: 10px 16px; border-radius: 999px; font-size: 14px; font-weight: 700; color: var(--muted); border: 1px solid var(--line); background: rgba(255,255,255,.03); transition: color .2s, border-color .2s, transform .3s cubic-bezier(.34,1.56,.64,1); }
+.quit:active { transform: scale(.94); color: #ff6b8a; border-color: rgba(255,107,138,.5); }
+.forfeit { font-size: 16px; border-color: rgba(255,197,61,.45); background: linear-gradient(160deg, rgba(255,197,61,.12), rgba(255,255,255,.03)); }
+.applink { word-break: break-all; }
