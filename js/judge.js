@@ -249,3 +249,94 @@ export async function judge({ apiKey, theme, picks }) {
   }
   return algoJudge(theme, picks);
 }
+
+/* ================= Bieterduell: Loadouts bewerten ================= */
+// players: [{ playerId, name, items: [{ e, n, v, price }], money }]
+const LOADOUT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['results', 'fazit'],
+  properties: {
+    fazit: { type: 'string' },
+    results: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['nr', 'qualitaet', 'zusammenspiel', 'thema', 'comment', 'why'],
+        properties: {
+          nr: { type: 'integer' },
+          qualitaet: { type: 'integer' },
+          zusammenspiel: { type: 'integer' },
+          thema: { type: 'integer' },
+          comment: { type: 'string' },
+          why: { type: 'string' },
+        },
+      },
+    },
+  },
+};
+
+// Spar-Bonus: wer Geld übrig hat, bekommt bis zu 20 Extrapunkte
+export const saveBonus = (money, budget) => Math.round(Math.max(0, money) / Math.max(1, budget) * 20);
+
+export async function aiLoadouts(apiKey, theme, budget, slots, players) {
+  const client = await getClient(apiKey);
+  const list = players.map((p, i) => `${i + 1}. ${p.name} (${p.money} € übrig von ${budget} €): ` +
+    (p.items.length ? p.items.map(x => `${x.n} (${x.price} €)`).join(', ') : 'nichts gekauft')).join('\n');
+  const res = await client.beta.messages.create({
+    model: 'claude-opus-5-5',
+    max_tokens: 6000,
+    betas: ['server-side-fallback-2026-07-01'],
+    fallbacks: 'default',
+    output_config: { effort: 'low', format: { type: 'json_schema', schema: LOADOUT_SCHEMA } },
+    system: 'Du bist die Jury im Partyspiel „Bieterduell“. Jeder Spieler hatte das gleiche Startgeld und hat bei einer Auktion Gegenstände ersteigert, ' +
+      `bis zu ${slots} Stück. Bewerte jedes Loadout ehrlich, wie gut es das Thema erfüllt. Teilpunkte: "qualitaet" (wie stark und begehrt die einzelnen Teile sind, 0–40), ` +
+      '"zusammenspiel" (passen die Teile zusammen, ergänzen sie sich, gibt es Lücken, 0–30), "thema" (wie gut das Paket genau dieses Thema trifft, 0–30). ' +
+      'Fehlende Teile (weniger gekauft als möglich) sind ein klarer Nachteil. Der Preis zählt hier NICHT mit, Sparen wird separat belohnt. Spreize die Punkte, damit es einen klaren Sieger gibt. ' +
+      'Schreib pro Spieler einen kurzen, witzigen Kommentar auf Deutsch in Jugendsprache (max. 20 Wörter, ohne Beleidigungen) und unter "why" eine konkrete Begründung (2–4 Sätze), ' +
+      'die die Teile beim Namen nennt und mit den anderen Loadouts vergleicht. Unter "fazit" ein Satz, wer das stärkste Loadout hat und ob jemand clever gespart hat.',
+    messages: [{ role: 'user', content: `Thema: "${theme}"\nStartgeld: ${budget} €\n\nLoadouts:\n${list}` }],
+  });
+  if (res.stop_reason === 'refusal') throw new Error('refusal');
+  const data = JSON.parse(res.content.filter(b => b.type === 'text').map(b => b.text).join(''));
+  const byNr = new Map(data.results.map(r => [r.nr, r]));
+  const c = (v, m) => Math.max(0, Math.min(m, Math.round(v || 0)));
+  return {
+    jury: 'ki', fazit: data.fazit || '',
+    results: players.map((p, i) => {
+      const r = byNr.get(i + 1) || { qualitaet: 20, zusammenspiel: 15, thema: 15, comment: 'Die KI war sprachlos.', why: '' };
+      const parts = [['Qualität', c(r.qualitaet, 40), 40], ['Zusammenspiel', c(r.zusammenspiel, 30), 30], ['Thema', c(r.thema, 30), 30]];
+      return { playerId: p.playerId, loadout: parts.reduce((a, x) => a + x[1], 0), parts, comment: r.comment, why: r.why || '' };
+    }),
+  };
+}
+
+export function algoLoadouts(theme, budget, slots, players) {
+  return {
+    jury: 'app', fazit: '',
+    results: players.map(p => {
+      const items = [...p.items].sort((a, b) => b.v - a.v);
+      const sum = items.reduce((a, x) => a + x.v, 0);
+      const qual = Math.round(sum / (slots * 10) * 80);
+      const filled = Math.round(items.length / slots * 20);
+      const best = items[0], worst = items[items.length - 1];
+      const spent = items.reduce((a, x) => a + x.price, 0);
+      const why = !items.length ? 'Nichts gekauft, das Loadout ist leer.'
+        : `Stärkstes Teil: ${best.n} (${best.v}/10). ` + (items.length > 1 ? `Schwächstes: ${worst.n} (${worst.v}/10). ` : '') +
+          (items.length < slots ? `${slots - items.length} ${slots - items.length === 1 ? 'Platz blieb' : 'Plätze blieben'} leer. ` : 'Alle Plätze belegt. ') +
+          `Ausgegeben: ${spent} €, im Schnitt ${(sum / items.length).toFixed(1)}/10 pro Teil.`;
+      const avg = items.length ? sum / items.length : 0;
+      const comment = !items.length ? 'Leere Bude, volles Konto. 🤷' : avg >= 8.5 ? 'Absolutes Premium-Paket, Respekt! 🔥' : avg >= 7 ? 'Starkes Loadout, kann sich sehen lassen.' : avg >= 5 ? 'Solide, aber da war mehr drin.' : 'Hmm … mutige Einkäufe. 😅';
+      return { playerId: p.playerId, loadout: Math.min(100, qual + filled), parts: [['Qualität', qual, 80], ['Vollständig', filled, 20]], comment, why };
+    }),
+  };
+}
+
+export async function judgeLoadouts({ apiKey, theme, budget, slots, players }) {
+  if (apiKey) {
+    try { return await aiLoadouts(apiKey, theme, budget, slots, players); }
+    catch (e) { console.warn('KI-Jury fehlgeschlagen, App-Jury übernimmt', e); }
+  }
+  return algoLoadouts(theme, budget, slots, players);
+}

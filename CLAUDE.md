@@ -15,3 +15,8 @@
 
 ## Themen-Pakete
 - `themes.js`: `RAP_THEMES` (Paket rap), `POP_THEMES` (Paket pop, Helfer `P(e,t,g,d,o)`), `THEMES` = alle. `themesFor(pack)`, `randomTheme(used, pack)`, `PACKS` für die Lobby. Einstellung `settings.pack` (rap|pop|mix).
+
+## Bieterduell (zweites Spiel)
+- Auswahl über ☰ auf dem Startbildschirm (`cfg.game`: song|auction). Raum hat `g.kind`.
+- `js/auction.js` (`initAuction(ctx)`: Host-Logik, Ansichten, tick), Themen in `js/auction-themes.js` (Gegenstand: [Emoji, Name, Wert 1–10]).
+- Phasen: lobby → bid → sold → … → ajudge → final. Gast schickt `{t:"bid",amount}` / `{t:"pass"}`. Bewertung: `judgeLoadouts` in judge.js (KI oder App-Jury) + `saveBonus` (max. 20).

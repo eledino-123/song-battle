@@ -6,6 +6,17 @@
 
 export const CHANGELOG = [
   {
+    version: 16,
+    date: '2026-12-12',
+    title: 'Neues Spiel: Bieterduell 🔨',
+    items: [
+      ['☰', 'Spiel wechseln', 'Oben links auf dem Startbildschirm öffnet das Menü. Dort wählst du zwischen 🎤 Song Battle und 🔨 Bieterduell.'],
+      ['🔨', 'Bieterduell', 'Alle starten mit dem gleichen Geld (z. B. 20 €). Gegenstände kommen nacheinander, wer am meisten bietet, bekommt sie. Jeder kann z. B. 3 Teile kaufen.'],
+      ['🛋️', '18 Themen', 'Wohnzimmer, Schlafzimmer, Gaming-Zimmer, Superkräfte, Traumgarage, Auto-Tuning, Garten, Villa, Insel, Zombie-Apokalypse, Outfit, Fast Food, Urlaub, Hausparty, Haustiere, Bankraub-Crew, Fußball-Elf und Rap-Crew.'],
+      ['🤖', 'Jury & Spar-Bonus', 'Am Ende bewertet die Jury jedes Loadout (mit Key in den Einstellungen die KI). Wer Geld übrig hat, bekommt bis zu 20 Bonuspunkte.'],
+    ],
+  },
+  {
     version: 15,
     date: '2026-12-12',
     title: 'Aufgeben & Freunde einladen',

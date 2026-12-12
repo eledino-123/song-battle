@@ -5,13 +5,14 @@ import { hostRoom, joinRoom, cleanCode } from './net.js';
 import { CHANGELOG, WELCOME } from './changelog.js';
 import * as ACC from './accounts.js';
 import { confetti, countUp, keepAwake } from './fx.js';
+import { initAuction } from './auction.js';
 
 /* ================= Einstellungen ================= */
 const KEY = 'songbattle.v1';
 const AVATARS = ['😎', '🦁', '🐺', '🦊', '🐸', '👽', '🤖', '👑', '🔥', '💀', '🐉', '🦈', '🥷', '🧛', '🐼', '🦄', '🎧', '🍕'];
 const cfg = Object.assign({
   name: '', avatar: AVATARS[Math.floor(Math.random() * AVATARS.length)],
-  store: 'DE', apiKey: '', rounds: 5, time: 90, themeMode: 'choose', pack: 'rap', mode: 'rounds', target: 5, mute: false, transition: true, recent: [], account: '',
+  store: 'DE', apiKey: '', rounds: 5, time: 90, game: 'song', aTheme: 'random', budget: 20, slots: 3, bidTime: 10, themeMode: 'choose', pack: 'rap', mode: 'rounds', target: 5, mute: false, transition: true, recent: [], account: '',
 }, JSON.parse(localStorage.getItem(KEY) || '{}'));
 // Spieler-ID pro Tab: so kann man zum Testen in zwei Tabs gegeneinander spielen.
 // Sie überlebt ein Neuladen, damit man nach einem Reload wieder im selben Spiel landet.
@@ -77,9 +78,9 @@ const PING_EVERY = 8000;
 /* ================= Host-Logik ================= */
 function newGame(code) {
   return {
-    code, phase: 'lobby', hostId: cfg.id,
+    code, phase: 'lobby', hostId: cfg.id, kind: cfg.game === 'auction' ? 'auction' : 'song',
     players: [{ id: cfg.id, name: cfg.name, avatar: cfg.avatar, acc: myAcc()?.u || null, score: 0, wins: 0, online: true, picked: false, last: 0 }],
-    settings: { rounds: cfg.rounds, time: cfg.time, themeMode: cfg.themeMode, pack: cfg.pack || 'rap', mode: cfg.mode, target: cfg.target },
+    settings: { rounds: cfg.rounds, time: cfg.time, themeMode: cfg.themeMode, pack: cfg.pack || 'rap', mode: cfg.mode, target: cfg.target, aTheme: cfg.aTheme || 'random', budget: cfg.budget || 20, slots: cfg.slots || 3, bidTime: cfg.bidTime || 10 },
     jury: cfg.apiKey ? 'ki' : 'app',
     round: 0, theme: null, usedThemes: [], suggestions: [],
     results: [], revealIdx: 0, history: [], endsAt: 0, ts: Date.now(),
@@ -132,6 +133,7 @@ function hostMessage(msg) {
   if (!p) return;
   if (!p.online || p.left) { p.online = true; p.left = false; sync(); }
   if (msg.t === 'forfeit') { p.left = true; p.forfeit = true; p.online = false; H.seen.delete(id); hostAfterForfeit(p.name); return; }
+  if (msg.t === 'bid' || msg.t === 'pass') { AU.message(p, msg); return; }
   if (msg.t === 'pick') hostSetPick(id, msg.song);
   if (msg.t === 'h2h' && p.acc && msg.table && typeof msg.table === 'object' && JSON.stringify(msg.table).length < 60000) {
     g.h2h = g.h2h || {};
@@ -363,7 +365,7 @@ function hostNext() {
 
 function hostRestart() {
   const g = S.game;
-  Object.assign(g, { phase: 'lobby', round: 0, theme: null, usedThemes: [], results: [], revealIdx: 0, history: [], listen: null, slot: null, gid: null, h2h: null });
+  Object.assign(g, { phase: 'lobby', round: 0, theme: null, usedThemes: [], results: [], revealIdx: 0, history: [], listen: null, slot: null, gid: null, h2h: null, a: null, forfeit: null });
   g.players = g.players.filter(p => p.online);
   g.players.forEach(p => { p.score = 0; p.wins = 0; p.last = 0; p.picked = false; });
   sync();
@@ -378,7 +380,7 @@ async function startHosting(saved) {
     S.myPick = H.picks.get(cfg.id) || null;
     // Nach dem Neuladen bekommen alle 30 s Zeit, sich wieder zu melden
     S.game.players.forEach(p => { if (p.id !== cfg.id) H.seen.set(p.id, Date.now()); });
-    S.game.settings = { themeMode: 'choose', pack: 'rap', mode: 'rounds', target: 5, ...S.game.settings };
+    S.game.settings = { themeMode: 'choose', pack: 'rap', mode: 'rounds', target: 5, aTheme: 'random', budget: 20, slots: 3, bidTime: 10, ...S.game.settings };
     const ph = S.game.phase;
     if (ph === 'judging') { S.game.phase = 'listen'; setTimeout(hostVerdict, 0); }
     if (ph === 'listen') { H.verdict = judgePicks().verdict; H.timer = setTimeout(hostListenNext, Math.max(0, S.game.listen.endsAt - Date.now())); }
@@ -532,12 +534,15 @@ const me = () => S.game?.players.find(p => p.id === cfg.id);
 
 function vHome() {
   const code = cleanCode(new URLSearchParams(location.search).get('code') || S.joinCode);
+  const au = cfg.game === 'auction';
   return `
-  <section class="screen home">
+  <section class="screen home ${au ? 'is-auction' : ''}">
+    <button class="burger" data-act="menu" aria-label="Spiel wechseln"><i></i><i></i><i></i></button>
+    ${S.menu ? gameMenu() : ''}
     <header class="logo">
-      <div class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-      <h1>SONG<br><span>BATTLE</span></h1>
-      <p>Thema. Song. Jury. Wer hat den besseren Geschmack?</p>
+      ${au ? '<div class="gavel" aria-hidden="true">🔨</div>' : '<div class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>'}
+      ${au ? '<h1>BIETER<br><span>DUELL</span></h1><p>Gleiches Startgeld. Bieten. Bauen. Wer hat das beste Loadout?</p>'
+        : '<h1>SONG<br><span>BATTLE</span></h1><p>Thema. Song. Jury. Wer hat den besseren Geschmack?</p>'}
     </header>
     <div class="card">
       <label class="lbl" for="name">Dein Name</label>
@@ -554,7 +559,7 @@ function vHome() {
       <div class="code small">${code.split('').map(c => `<b>${c}</b>`).join('')}</div>
       <button class="btn primary" data-act="join" data-code="${code}">Beitreten</button>
     </div>` : ''}
-    <button class="btn primary big" data-act="create">🎤 Spiel erstellen</button>
+    <button class="btn primary big" data-act="create">${au ? '🔨 Bieterduell erstellen' : '🎤 Spiel erstellen'}</button>
     <div class="card joinbox">
       <label class="lbl" for="code">Mit Code beitreten</label>
       <div class="joinrow">
@@ -562,7 +567,16 @@ function vHome() {
         <button class="btn" data-act="joincode">Los</button>
       </div>
     </div>
-    <details class="card how">
+    ${au ? `<details class="card how">
+      <summary>So geht's</summary>
+      <ol>
+        <li>Einer erstellt das Spiel und schickt den Code oder Einladungslink.</li>
+        <li>Es gibt ein Thema, z. B. <i>„Das perfekte Wohnzimmer“</i>, und jeder startet mit dem gleichen Geld, z. B. 20 €.</li>
+        <li>Gegenstände kommen nacheinander. Wer am meisten bietet, bekommt sie. Wer passt, ist für dieses Teil raus.</li>
+        <li>Jeder kann z. B. 3 Teile kaufen. Teile einteilen: Gibst du alles am Anfang aus, bleibt nichts für die guten Sachen!</li>
+        <li>Am Ende bewertet die Jury (mit Key die KI) jedes Loadout. Übriges Geld bringt einen Spar-Bonus.</li>
+      </ol>
+    </details>` : `<details class="card how">
       <summary>So geht's</summary>
       <ol>
         <li>Einer erstellt das Spiel und schickt den Code oder Einladungslink.</li>
@@ -572,9 +586,20 @@ function vHome() {
         <li>Die Jury bewertet jeden Song mit 0–100 Punkten. Die Songs werden nacheinander aufgedeckt, der beste zum Schluss, mit Begründung.</li>
         <li>Gespielt wird auf feste Runden (meiste Punkte gewinnt) oder bis jemand zuerst z. B. 5 Runden gewonnen hat.</li>
       </ol>
-    </details>
+    </details>`}
     <button class="link" data-act="settings">⚙︎ Einstellungen</button>
   </section>`;
+}
+
+function gameMenu() {
+  const games = [['song', '🎤', 'Song Battle', 'Songs zum Thema wählen, die Jury bewertet'], ['auction', '🔨', 'Bieterduell', 'Gegenstände ersteigern, bestes Loadout bauen']];
+  return `<div class="gmenu-wrap" data-act="menu"><nav class="gmenu" data-act="noop">
+    <p class="lbl">Spiel wählen</p>
+    ${games.map(([id, e, t, d]) => `<button class="gm ${(cfg.game || 'song') === id ? 'on' : ''}" data-act="pickgame" data-g="${id}"><span>${e}</span><div><b>${t}</b><small>${d}</small></div>${(cfg.game || 'song') === id ? '<i>✓</i>' : ''}</button>`).join('')}
+    <hr>
+    <button class="gm small" data-act="account"><span>👤</span><div><b>Konto</b></div></button>
+    <button class="gm small" data-act="settings"><span>⚙︎</span><div><b>Einstellungen</b></div></button>
+  </nav></div>`;
 }
 
 function vAccount() {
@@ -668,7 +693,7 @@ function vLobby() {
   const link = inviteLink();
   return `
   <section class="screen lobby">
-    <div class="top"><button class="back" data-act="leave">‹ Verlassen</button><h2>Lobby</h2><span></span></div>
+    <div class="top"><button class="back" data-act="leave">‹ Verlassen</button><h2>${g.kind === 'auction' ? '🔨 Lobby' : 'Lobby'}</h2><span></span></div>
     <div class="card center">
       <p class="lbl">Raum-Code</p>
       <div class="code" data-act="copycode">${g.code.split('').map(c => `<b>${c}</b>`).join('')}</div>
@@ -682,7 +707,12 @@ function vLobby() {
       <p class="lbl">Spieler (${g.players.length})</p>
       ${playersList(g, false)}
     </div>
-    ${isHost() ? `
+    ${isHost() && g.kind === 'auction' ? `
+    <div class="card">${AU.lobbySettings(g)}</div>
+    <button class="btn primary big" data-act="start" ${g.players.length < 2 ? 'disabled' : ''}>${g.players.length < 2 ? 'Warte auf Mitspieler…' : '🔨 Bieterduell starten'}</button>
+    ` : g.kind === 'auction' ? `
+    <div class="card center wait"><div class="dots"><i></i><i></i><i></i></div><p>Warte, bis der Host startet…</p><p class="hint">${AU.lobbyHint(g)}</p></div>
+    ` : isHost() ? `
     <div class="card">
       <p class="lbl">Themen</p>
       <div class="seg" data-set="pack">${PACKS.map(([v, l]) => `<button data-v="${v}" class="${(g.settings.pack || 'rap') === v ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -1049,6 +1079,7 @@ function playListen(it, fade, withFx) {
 }
 
 /* ================= Rendern ================= */
+const AU = initAuction({ S, cfg, sync, toast, buzz, esc, avatarEl, isHost });
 let lastKey = '';
 function render() {
   let html, key;
@@ -1058,6 +1089,12 @@ function render() {
     busyMsg = null;
     const g = S.game;
     const mine = me();
+    if (g.kind === 'auction' && g.phase !== 'lobby') {
+      key = 'a:' + AU.key(g);
+      if (g.phase === 'final' && myAcc()) settleFinal(g);
+      html = AU.view(rivalCard);
+      player.stop();
+    } else {
     key = g.phase + g.round + (g.phase === 'pick' ? (S.myPick && mine?.picked ? 'chosen' : 'search') : '')
       + (g.phase === 'theme' ? g.slot?.id : '') + (g.phase === 'listen' ? ':' + g.listen?.idx : '');
     if (g.phase === 'final' && myAcc()) settleFinal(g); // Bilanz der Gegner kann nach dem ersten Anzeigen ankommen
@@ -1087,6 +1124,7 @@ function render() {
     }
     if (g.phase === 'judging' && player.current) { deck.fadeOut(cfg.transition ? 1500 : 100); player.fadeOut(800); }
     else if (!['reveal', 'pick', 'listen', 'judging'].includes(g.phase)) player.stop();
+    }
   }
   if (S.game && !['lobby', 'final'].includes(S.game.phase)) html = html.replace(/<\/section>\s*$/, `<button class="quit" data-act="forfeit">🏳️ Runde verlassen</button></section>`);
   const scroll = key === lastKey ? window.scrollY : 0;
@@ -1119,6 +1157,7 @@ function afterRender(changed) {
 
 function tick() {
   updateConnBanner();
+  AU.tick();
   // Host-Seite: Zeit abgelaufen, aber setTimeout wurde im Hintergrund verschluckt
   if (S.role === 'host' && S.game?.phase === 'pick' && S.game.endsAt && Date.now() > S.game.endsAt + 800) hostJudge();
   if (S.role === 'host' && S.game?.phase === 'listen' && Date.now() > S.game.listen.endsAt + 1500) hostListenNext();
@@ -1268,7 +1307,7 @@ app.addEventListener('click', e => {
     create: createGame,
     join: () => join(a.dataset.code),
     joincode: () => join($('#code').value),
-    account: () => { if (S.game && S.game.phase !== 'final') return; if (S.game) leave(); S.accTab = Object.keys(ACC.accounts()).length ? 'login' : 'register'; S.screen = 'account'; render(); },
+    account: () => { S.menu = false; if (S.game && S.game.phase !== 'final') return; if (S.game) leave(); S.accTab = Object.keys(ACC.accounts()).length ? 'login' : 'register'; S.screen = 'account'; render(); },
     login: async () => {
       try { const a = await ACC.login($('#au').value, $('#ap').value); cfg.account = a.u; cfg.name = a.name; save(); toast('Willkommen zurück, ' + a.name + '!'); S.screen = 'home'; render(); }
       catch (e) { toast(e.message); }
@@ -1280,7 +1319,7 @@ app.addEventListener('click', e => {
     },
     logout: () => { cfg.account = ''; save(); toast('Abgemeldet'); S.screen = 'home'; render(); },
     delacc: () => { const me = myAcc(); if (me && confirm(`Konto @${me.u} und seine Bilanz von diesem Handy löschen?`)) { ACC.removeAccount(me.u); cfg.account = ''; save(); S.screen = 'home'; render(); } },
-    settings: () => { cfg.name = $('#name')?.value.trim().slice(0, 16) || cfg.name; save(); S.screen = 'settings'; render(); },
+    settings: () => { S.menu = false; cfg.name = $('#name')?.value.trim().slice(0, 16) || cfg.name; save(); S.screen = 'settings'; render(); },
     home: () => { S.screen = 'home'; render(); },
     news: () => showWhatsNew(true),
     update: checkForUpdate,
@@ -1293,6 +1332,10 @@ app.addEventListener('click', e => {
       else copy(url, 'Einladungslink kopiert');
     },
     copylink: () => copy(inviteLink(), 'Einladungslink kopiert'),
+    abid: () => AU.act('bid', +a.dataset.v),
+    apass: () => AU.act('pass'),
+    menu: () => { S.menu = !S.menu; render(); },
+    pickgame: () => { cfg.game = a.dataset.g === 'auction' ? 'auction' : 'song'; save(); S.menu = false; buzz(); render(); },
     forfeit: () => {
       const g = S.game;
       if (!g || g.phase === 'lobby' || g.phase === 'final') return;
@@ -1308,7 +1351,7 @@ app.addEventListener('click', e => {
     },
     copyapp: () => copy(appLink(), 'Link kopiert – jetzt einfach teilen'),
     copycode: () => copy(S.game.code, 'Code kopiert'),
-    start: () => { if (S.game.players.length >= 2) { S.game.gid = S.game.code + Date.now().toString(36); hostThemePhase(); } },
+    start: () => { if (S.game.players.length >= 2) { S.game.gid = S.game.code + Date.now().toString(36); if (S.game.kind === 'auction') AU.start(); else hostThemePhase(); } },
     reroll: () => { if (S.game.phase === 'theme') hostSpin(); },
     jackpotgo: () => { if (S.game.phase === 'theme') hostStartRound(S.game.suggestions[0].t); },
     listennext: hostListenNext,
@@ -1323,6 +1366,9 @@ app.addEventListener('click', e => {
   })[act]?.();
 });
 
+app.addEventListener('change', e => {
+  if (e.target.id === 'atheme' && isHost() && S.game?.phase === 'lobby') { S.game.settings.aTheme = cfg.aTheme = e.target.value; save(); sync(); }
+});
 app.addEventListener('input', e => {
   if (e.target.id === 'q') onSearch(e.target.value);
   if (e.target.id === 'code') { const v = cleanCode(e.target.value); if (v !== e.target.value) e.target.value = v; S.joinCode = v; }
