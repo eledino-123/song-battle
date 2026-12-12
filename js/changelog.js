@@ -6,6 +6,17 @@
 
 export const CHANGELOG = [
   {
+    version: 21,
+    date: '2026-12-12',
+    title: 'Neues Spiel: Tasten-Duell 🎹',
+    items: [
+      ['🎹', 'Tasten-Duell', 'Neu im ☰-Menü: Tasten fallen in 4 Spuren im Takt der Musik. Tipp sie genau auf der Linie. Perfekt 100, Super 70, Gut 40 Punkte, dazu ein Combo-Bonus. Wer mehr Punkte hat, gewinnt das Lied.'],
+      ['🔎', 'Lied selbst wählen', 'Such jedes Lied aus Apple Music, z. B. „Flashing Lights“. Der andere spielt mit oder schlägt ein anderes vor.'],
+      ['🥁', 'Tasten aus dem echten Lied', 'Die App hört das Lied ab und setzt die Tasten auf die Schläge. Beide spielen genau dieselben Tasten und sehen live die Punkte des Gegners.'],
+      ['🔁', 'Revanche', 'Nach jedem Lied: Revanche mit demselben Lied, neues Lied oder Spiel beenden. Drei Schwierigkeiten: Leicht, Normal, Schwer.'],
+    ],
+  },
+  {
     version: 20,
     date: '2026-12-12',
     title: 'Neues Spiel: Errate den Song 🎧 & viele Extras',

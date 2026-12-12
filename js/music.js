@@ -150,26 +150,33 @@ export async function enrichSong(s) {
 /* ---------- Beste Stelle (Refrain) finden ---------- */
 // Lädt die 30-s-Hörprobe, misst die Lautstärke-Energie und sucht das stärkste Fenster.
 // Der Refrain ist fast immer der lauteste, dichteste Teil. Klappt das nicht (z. B. CORS), bleibt es bei 0.
-const hooks = new Map();
-export function findHook(url, len = 10) {
-  if (!url) return Promise.resolve(0);
-  if (hooks.has(url)) return hooks.get(url);
+// Hörprobe laden und als Mono-Audio (22 kHz) dekodieren. null, wenn es nicht geht (z. B. CORS).
+const decodedMono = new Map();
+export function decodeMono(url) {
+  if (!url) return Promise.resolve(null);
+  if (decodedMono.has(url)) return decodedMono.get(url);
   const p = (async () => {
     const ctl = new AbortController();
     const tm = setTimeout(() => ctl.abort(), 9000);
     try {
       const res = await fetch(url, { mode: 'cors', signal: ctl.signal });
-      if (!res.ok) return 0;
+      if (!res.ok) return null;
       const buf = await res.arrayBuffer();
       const Ctx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-      if (!Ctx) return 0;
+      if (!Ctx) return null;
       const ctx = new Ctx(1, 22050, 22050);
-      const audio = await new Promise((ok, no) => { const r = ctx.decodeAudioData(buf, ok, no); if (r?.catch) r.catch(no); });
-      return hookFrom(audio, len);
-    } catch { return 0; } finally { clearTimeout(tm); }
+      return await new Promise((ok, no) => { const r = ctx.decodeAudioData(buf, ok, no); if (r?.catch) r.catch(no); });
+    } catch { return null; } finally { clearTimeout(tm); }
   })();
-  hooks.set(url, p);
+  decodedMono.set(url, p);
   return p;
+}
+const hooks = new Map();
+export function findHook(url, len = 10) {
+  if (!url) return Promise.resolve(0);
+  const k = url + '|' + len;
+  if (!hooks.has(k)) hooks.set(k, decodeMono(url).then(a => a ? hookFrom(a, len) : 0).catch(() => 0));
+  return hooks.get(k);
 }
 export function hookFrom(audio, len = 10) {
   const sr = audio.sampleRate, step = 0.25, frame = Math.floor(sr * step);

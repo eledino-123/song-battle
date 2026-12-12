@@ -32,3 +32,9 @@
 - Teams (`settings.teams`, genau 4 Spieler): `g.teams`, Rundensieg nach Teamsumme. Teamspiele zählen nicht in die ewige Bilanz.
 - Live-Reaktionen: Gast schickt `{t:"react",e}` an den Host. Der Host verteilt sie über den nicht gespeicherten MQTT-Kanal `<CODE>/fx`.
 - Saison & Erfolge: `js/season.js`, lokal pro Konto. Saisonstand wird am Ende über `{t:"season"}` / `g.season` ausgetauscht.
+
+## Tasten-Duell (viertes Spiel)
+- `g.kind` = `tiles`, `js/tiles.js` (`initTiles(ctx)`). Phasen: lobby → tpick → tload → tplay → tresult → … → final.
+- tpick: `{t:"tprop",song}` schlägt ein Lied vor, `{t:"tok"}` nimmt es an. Gestartet wird, wenn alle angenommen haben.
+- Der Host baut die Tasten: `decodeMono` aus music.js, dann `beatTimes` (Lautstärke-Anstiege) und `makeChart`. Das Ergebnis steht in `g.t.chart.notes` ([ms, Spur]). Geht das Dekodieren nicht, gibt es einen gleichmäßigen Takt.
+- Gespielt wird lokal auf einem Canvas, ab `g.t.startsAt`. Die Clients schicken `{t:"tscore",…}` etwa alle 0,7 s und am Ende `fin:true`. Rangfolge: Liedsiege, dann Punkte.

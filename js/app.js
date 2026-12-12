@@ -1,5 +1,5 @@
 import { THEMES, randomTheme, themeProfile, themesFor, PACKS } from './themes.js';
-import { searchSongs, enrichSong, findCover, coverFor, findHook, whoosh, beep, preload, deck, player, sound, STORES } from './music.js';
+import { searchSongs, enrichSong, findCover, coverFor, findHook, decodeMono, whoosh, beep, preload, deck, player, sound, STORES } from './music.js';
 import { judge, LANG_NAMES } from './judge.js';
 import { hostRoom, joinRoom, cleanCode } from './net.js';
 import { CHANGELOG, WELCOME } from './changelog.js';
@@ -7,6 +7,7 @@ import * as ACC from './accounts.js';
 import { confetti, countUp, keepAwake, haptic } from './fx.js';
 import { initAuction } from './auction.js';
 import { initQuiz } from './quiz.js';
+import { initTiles } from './tiles.js';
 import * as SEASON from './season.js';
 
 /* ================= Einstellungen ================= */
@@ -14,7 +15,7 @@ const KEY = 'songbattle.v1';
 const AVATARS = ['😎', '🦁', '🐺', '🦊', '🐸', '👽', '🤖', '👑', '🔥', '💀', '🐉', '🦈', '🥷', '🧛', '🐼', '🦄', '🎧', '🍕'];
 const cfg = Object.assign({
   name: '', avatar: AVATARS[Math.floor(Math.random() * AVATARS.length)],
-  store: 'DE', apiKey: '', rounds: 5, time: 90, game: 'song', aTheme: 'random', budget: 20, slots: 3, bidTime: 10, qSource: 'players', qRounds: 2, qSongs: 10, qTime: 20, vote: true, jokers: false, teams: false, themeMode: 'choose', pack: 'rap', mode: 'rounds', target: 5, mute: false, transition: true, recent: [], account: '',
+  store: 'DE', apiKey: '', rounds: 5, time: 90, game: 'song', aTheme: 'random', budget: 20, slots: 3, bidTime: 10, qSource: 'players', qRounds: 2, qSongs: 10, qTime: 20, tDiff: 'normal', vote: true, jokers: false, teams: false, themeMode: 'choose', pack: 'rap', mode: 'rounds', target: 5, mute: false, transition: true, recent: [], account: '',
 }, JSON.parse(localStorage.getItem(KEY) || '{}'));
 // Spieler-ID pro Tab: so kann man zum Testen in zwei Tabs gegeneinander spielen.
 // Sie überlebt ein Neuladen, damit man nach einem Reload wieder im selben Spiel landet.
@@ -33,7 +34,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const buzz = (ms = 12) => haptic(ms);
-const GAMES = ['song', 'auction', 'quiz'];
+const GAMES = ['song', 'auction', 'quiz', 'tiles'];
 const appleUrl = u => typeof u === 'string' && /^https:\/\/([a-z0-9.-]+\.)?(mzstatic\.com|apple\.com|dzcdn\.net|deezer\.com)\//i.test(u) ? u : '';
 // Direkt zum Song in Apple Music (bei Deezer-Treffern über die Apple-Music-Suche)
 const appleLink = s => /^https:\/\/(music|itunes)\.apple\.com\//.test(s?.url || '') ? s.url
@@ -94,7 +95,7 @@ function newGame(code) {
   return {
     code, phase: 'lobby', hostId: cfg.id, kind: GAMES.includes(cfg.game) ? cfg.game : 'song',
     players: [{ id: cfg.id, name: cfg.name, avatar: cfg.avatar, acc: myAcc()?.u || null, score: 0, wins: 0, online: true, picked: false, last: 0 }],
-    settings: { rounds: cfg.rounds, time: cfg.time, themeMode: cfg.themeMode, pack: cfg.pack || 'rap', mode: cfg.mode, target: cfg.target, aTheme: cfg.aTheme || 'random', budget: cfg.budget || 20, slots: cfg.slots || 3, bidTime: cfg.bidTime || 10, qSource: cfg.qSource || 'players', qRounds: cfg.qRounds || 2, qSongs: cfg.qSongs || 10, qTime: cfg.qTime || 20, vote: cfg.vote !== false, jokers: !!cfg.jokers, teams: !!cfg.teams },
+    settings: { rounds: cfg.rounds, time: cfg.time, themeMode: cfg.themeMode, pack: cfg.pack || 'rap', mode: cfg.mode, target: cfg.target, aTheme: cfg.aTheme || 'random', budget: cfg.budget || 20, slots: cfg.slots || 3, bidTime: cfg.bidTime || 10, qSource: cfg.qSource || 'players', qRounds: cfg.qRounds || 2, qSongs: cfg.qSongs || 10, qTime: cfg.qTime || 20, tDiff: cfg.tDiff || 'normal', vote: cfg.vote !== false, jokers: !!cfg.jokers, teams: !!cfg.teams },
     jury: cfg.apiKey ? 'ki' : 'app',
     round: 0, theme: null, usedThemes: [], suggestions: [],
     results: [], revealIdx: 0, history: [], endsAt: 0, ts: Date.now(),
@@ -149,6 +150,7 @@ function hostMessage(msg) {
   if (msg.t === 'forfeit') { p.left = true; p.forfeit = true; p.online = false; H.seen.delete(id); hostAfterForfeit(p.name); return; }
   if (msg.t === 'bid' || msg.t === 'pass') { AU.message(p, msg); return; }
   if (msg.t === 'qpick' || msg.t === 'qunpick' || msg.t === 'guess') { QZ.message(p, msg); return; }
+  if (msg.t === 'tprop' || msg.t === 'tok' || msg.t === 'tscore') { TL.message(p, msg); return; }
   if (msg.t === 'vote') { hostVote(p, String(msg.p || '')); return; }
   if (msg.t === 'joker') { hostJoker(p, String(msg.k || '')); return; }
   if (msg.t === 'react') { hostReact(p, msg.e); return; }
@@ -539,8 +541,8 @@ function hostNext() {
 
 function hostRestart() {
   const g = S.game;
-  Object.assign(g, { phase: 'lobby', round: 0, theme: null, usedThemes: [], results: [], revealIdx: 0, history: [], listen: null, slot: null, gid: null, h2h: null, a: null, forfeit: null, q: null, qh: null, vote: null, teams: null, teamRound: null, x2: null, spy: null, jflash: null, season: null });
-  QZ.reset();
+  Object.assign(g, { phase: 'lobby', round: 0, theme: null, usedThemes: [], results: [], revealIdx: 0, history: [], listen: null, slot: null, gid: null, h2h: null, a: null, forfeit: null, q: null, qh: null, t: null, th: null, vote: null, teams: null, teamRound: null, x2: null, spy: null, jflash: null, season: null });
+  QZ.reset(); TL.reset();
   g.players = g.players.filter(p => p.online);
   g.players.forEach(p => { p.score = 0; p.wins = 0; p.last = 0; p.picked = false; p.jk = []; p.hits = 0; });
   sync();
@@ -555,7 +557,7 @@ async function startHosting(saved) {
     S.myPick = H.picks.get(cfg.id) || null;
     // Nach dem Neuladen bekommen alle 30 s Zeit, sich wieder zu melden
     S.game.players.forEach(p => { if (p.id !== cfg.id) H.seen.set(p.id, Date.now()); });
-    S.game.settings = { themeMode: 'choose', pack: 'rap', mode: 'rounds', target: 5, aTheme: 'random', budget: 20, slots: 3, bidTime: 10, qSource: 'players', qRounds: 2, qSongs: 10, qTime: 20, vote: true, jokers: false, teams: false, ...S.game.settings };
+    S.game.settings = { themeMode: 'choose', pack: 'rap', mode: 'rounds', target: 5, aTheme: 'random', budget: 20, slots: 3, bidTime: 10, qSource: 'players', qRounds: 2, qSongs: 10, qTime: 20, tDiff: 'normal', vote: true, jokers: false, teams: false, ...S.game.settings };
     QZ.restore(saved.quiz);
     const ph = S.game.phase;
     if (ph === 'judging') { S.game.phase = 'listen'; setTimeout(hostVerdict, 0); }
@@ -626,6 +628,7 @@ function guestState(g) {
   if (g.phase === 'pick' && prev && (prev.phase !== 'pick' || prev.round !== g.round)) {
     S.myPick = null; S.results = []; S.query = '';
   }
+  if (g.phase === 'tpick' && prev && (prev.phase !== 'tpick' || prev.round !== g.round)) { S.results = []; S.query = ''; }
   if (g.phase === 'qpick' && prev && (prev.phase !== 'qpick' || prev.round !== g.round)) { S.qPick = null; S.results = []; S.query = ''; }
   // Neuer Song zum Raten: Suchfeld leeren
   if (g.phase === 'qguess' && prev && (prev.phase !== 'qguess' || prev.q?.idx !== g.q?.idx)) { S.results = []; S.query = ''; }
@@ -715,15 +718,16 @@ const me = () => S.game?.players.find(p => p.id === cfg.id);
 
 function vHome() {
   const code = cleanCode(new URLSearchParams(location.search).get('code') || S.joinCode);
-  const au = cfg.game === 'auction', qz = cfg.game === 'quiz';
+  const au = cfg.game === 'auction', qz = cfg.game === 'quiz', tl = cfg.game === 'tiles';
   return `
-  <section class="screen home ${au ? 'is-auction' : ''} ${qz ? 'is-quiz' : ''}">
+  <section class="screen home ${au ? 'is-auction' : ''} ${qz ? 'is-quiz' : ''} ${tl ? 'is-tiles' : ''}">
     <button class="burger" data-act="menu" aria-label="Spiel wechseln"><i></i><i></i><i></i></button>
     ${S.menu ? gameMenu() : ''}
     <header class="logo">
       ${au ? '<div class="gavel" aria-hidden="true">🔨</div>' : '<div class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>'}
       ${au ? '<h1>BIETER<br><span>DUELL</span></h1><p>Gleiches Startgeld. Bieten. Bauen. Wer hat das beste Loadout?</p>'
         : qz ? '<h1>ERRATE<br><span>DEN SONG</span></h1><p>Song läuft. Erkennen. Schneller sein als die anderen.</p>'
+        : tl ? '<h1>TASTEN<br><span>DUELL</span></h1><p>Lied wählen. Tasten im Takt treffen. Mehr Punkte gewinnt.</p>'
         : '<h1>SONG<br><span>BATTLE</span></h1><p>Thema. Song. Jury. Wer hat den besseren Geschmack?</p>'}
     </header>
     <div class="card">
@@ -741,7 +745,7 @@ function vHome() {
       <div class="code small">${code.split('').map(c => `<b>${c}</b>`).join('')}</div>
       <button class="btn primary" data-act="join" data-code="${code}">Beitreten</button>
     </div>` : ''}
-    <button class="btn primary big" data-act="create">${au ? '🔨 Bieterduell erstellen' : qz ? '🎧 Raten-Spiel erstellen' : '🎤 Spiel erstellen'}</button>
+    <button class="btn primary big" data-act="create">${au ? '🔨 Bieterduell erstellen' : qz ? '🎧 Raten-Spiel erstellen' : tl ? '🎹 Tasten-Duell erstellen' : '🎤 Spiel erstellen'}</button>
     <div class="card joinbox">
       <label class="lbl" for="code">Mit Code beitreten</label>
       <div class="joinrow">
@@ -749,7 +753,16 @@ function vHome() {
         <button class="btn" data-act="joincode">Los</button>
       </div>
     </div>
-    ${qz ? `<details class="card how">
+    ${tl ? `<details class="card how">
+      <summary>So geht's</summary>
+      <ol>
+        <li>Einer erstellt das Spiel und schickt den Code oder Einladungslink.</li>
+        <li>Einer sucht ein Lied aus Apple Music, z. B. <i>„Flashing Lights“</i>. Der andere spielt mit oder schlägt ein anderes vor.</li>
+        <li>Die App hört das Lied ab und setzt die Tasten auf die Schläge. Alle bekommen genau dieselben Tasten.</li>
+        <li>Tasten fallen in 4 Spuren. Tipp sie, wenn sie die Linie erreichen: Perfekt 100, Super 70, Gut 40, dazu Combo-Bonus. Daneben tippen kostet Punkte.</li>
+        <li>Wer mehr Punkte hat, gewinnt das Lied. Danach: Revanche, neues Lied oder Ende.</li>
+      </ol>
+    </details>` : qz ? `<details class="card how">
       <summary>So geht's</summary>
       <ol>
         <li>Einer erstellt das Spiel und schickt den Code oder Einladungslink.</li>
@@ -784,7 +797,7 @@ function vHome() {
 }
 
 function gameMenu() {
-  const games = [['song', '🎤', 'Song Battle', 'Songs zum Thema wählen, die Jury bewertet'], ['quiz', '🎧', 'Errate den Song', 'Song erkennen, in Apple Music finden, schneller sein'], ['auction', '🔨', 'Bieterduell', 'Gegenstände ersteigern, bestes Loadout bauen']];
+  const games = [['song', '🎤', 'Song Battle', 'Songs zum Thema wählen, die Jury bewertet'], ['quiz', '🎧', 'Errate den Song', 'Song erkennen, in Apple Music finden, schneller sein'], ['tiles', '🎹', 'Tasten-Duell', 'Lied wählen, Tasten im Takt treffen, 1 gegen 1'], ['auction', '🔨', 'Bieterduell', 'Gegenstände ersteigern, bestes Loadout bauen']];
   return `<div class="gmenu-wrap" data-act="menu"><nav class="gmenu" data-act="noop">
     <p class="lbl">Spiel wählen</p>
     ${games.map(([id, e, t, d]) => `<button class="gm ${(cfg.game || 'song') === id ? 'on' : ''}" data-act="pickgame" data-g="${id}"><span>${e}</span><div><b>${t}</b><small>${d}</small></div>${(cfg.game || 'song') === id ? '<i>✓</i>' : ''}</button>`).join('')}
@@ -886,7 +899,7 @@ function vLobby() {
   const link = inviteLink();
   return `
   <section class="screen lobby">
-    <div class="top"><button class="back" data-act="leave">‹ Verlassen</button><h2>${g.kind === 'auction' ? '🔨 Lobby' : g.kind === 'quiz' ? '🎧 Lobby' : 'Lobby'}</h2><span></span></div>
+    <div class="top"><button class="back" data-act="leave">‹ Verlassen</button><h2>${g.kind === 'auction' ? '🔨 Lobby' : g.kind === 'quiz' ? '🎧 Lobby' : g.kind === 'tiles' ? '🎹 Lobby' : 'Lobby'}</h2><span></span></div>
     <div class="card center">
       <p class="lbl">Raum-Code</p>
       <div class="code" data-act="copycode">${g.code.split('').map(c => `<b>${c}</b>`).join('')}</div>
@@ -900,7 +913,12 @@ function vLobby() {
       <p class="lbl">Spieler (${g.players.length})</p>
       ${playersList(g, false)}
     </div>
-    ${isHost() && g.kind === 'quiz' ? `
+    ${isHost() && g.kind === 'tiles' ? `
+    <div class="card">${TL.lobbySettings(g)}</div>
+    <button class="btn primary big" data-act="start" ${g.players.length < 2 ? 'disabled' : ''}>${g.players.length < 2 ? 'Warte auf Mitspieler…' : '🎹 Duell starten'}</button>
+    ` : g.kind === 'tiles' ? `
+    <div class="card center wait"><div class="dots"><i></i><i></i><i></i></div><p>Warte, bis der Host startet…</p><p class="hint">${TL.lobbyHint(g)}</p></div>
+    ` : isHost() && g.kind === 'quiz' ? `
     <div class="card">${QZ.lobbySettings(g)}</div>
     <button class="btn primary big" data-act="start" ${g.players.length < 2 ? 'disabled' : ''}>${g.players.length < 2 ? 'Warte auf Mitspieler…' : '🎧 Raten starten'}</button>
     ` : g.kind === 'quiz' ? `
@@ -1211,9 +1229,10 @@ function vReveal() {
   </section>`;
 }
 
-const ranked = g => [...g.players].sort((a, b) => (g.forfeit ? (a.left ? 1 : 0) - (b.left ? 1 : 0) : 0) || (winsMode(g) ? (b.wins || 0) - (a.wins || 0) || b.score - a.score : b.score - a.score));
+const ranked = g => [...g.players].sort((a, b) => (g.forfeit ? (a.left ? 1 : 0) - (b.left ? 1 : 0) : 0) || (winsMode(g) || g.kind === 'tiles' ? (b.wins || 0) - (a.wins || 0) || b.score - a.score : b.score - a.score));
 function scoreTable(g) {
   const w = winsMode(g);
+  if (g.kind === 'tiles') return `<ol class="table">${ranked(g).map((p, i) => `<li class="${p.id === cfg.id ? 'me' : ''}"><span class="rk">${i + 1}</span>${avatarEl(p)}<span class="pn">${esc(p.name)}</span><small class="pts2">${p.score.toLocaleString('de-AT')} P.</small><b>${p.wins || 0} 🏆</b></li>`).join('')}</ol>`;
   return `${teamCard(g)}<ol class="table">${ranked(g).map((p, i) => `<li class="${p.id === cfg.id ? 'me' : ''}"><span class="rk">${i + 1}</span>${avatarEl(p)}<span class="pn">${esc(p.name)}</span>${w
     ? `<small class="pts2">${p.score} P.</small><b>${p.wins || 0}<em>/${g.settings.target} 🏆</em></b>`
     : `${p.last ? `<small>+${p.last}</small>` : ''}<b>${p.score}</b>`}</li>`).join('')}</ol>`;
@@ -1374,6 +1393,7 @@ function resumeMusic() {
   const g = S.game;
   if (!g || cfg.mute) return;
   if (g.kind === 'quiz') return QZ.resume();
+  if (g.kind === 'tiles') return TL.resume();
   if (g.phase === 'reveal' && g.revealIdx > 0) { const r = g.results[g.revealIdx - 1]; if (r?.song.preview) playSong(r.song, 400); return; }
   if (g.phase !== 'listen' || !g.listen) return;
   const it = g.listen.list[g.listen.idx];
@@ -1400,6 +1420,8 @@ function playListen(it, fade, withFx) {
 const AU = initAuction({ S, cfg, sync, toast, buzz, beep, esc, avatarEl, isHost });
 const QZ = initQuiz({ S, H, cfg, sync, toast, buzz, beep, esc, avatarEl, isHost, cover, searchSongs, findHook, preload, playSong, player, scoreTable,
   rivalCard: g => rivalCard(g) + seasonCard(g), appleLink, cleanSong, confetti, render: () => render(), resultsHtml: () => resultsHtml(), doneBar: g => doneBar(g), playersList: (g, b) => playersList(g, b) });
+const TL = initTiles({ S, cfg, sync, toast, buzz, beep, esc, avatarEl, isHost, cover, decodeMono, preload, playSong, player, deck, appleLink, cleanSong, confetti,
+  rivalCard: g => rivalCard(g) + seasonCard(g), render: () => render(), resultsHtml: () => resultsHtml(), scoreTable: g => scoreTable(g), playBtn: s => playBtn(s) });
 let lastKey = '';
 function render() {
   let html, key;
@@ -1422,6 +1444,11 @@ function render() {
       if (g.phase === 'final' && myAcc()) settleFinal(g);
       html = AU.view(gg => rivalCard(gg) + seasonCard(gg));
       player.stop();
+    } else if (g.kind === 'tiles' && g.phase !== 'lobby') {
+      key = 'tl:' + TL.key(g);
+      if (g.phase === 'final' && myAcc()) settleFinal(g);
+      if (key === lastKey && TL.patch()) return;
+      html = TL.view();
     } else if (g.kind === 'quiz' && g.phase !== 'lobby') {
       key = 'q:' + QZ.key(g);
       if (g.phase === 'final' && myAcc()) settleFinal(g);
@@ -1461,8 +1488,8 @@ function render() {
     else if (!['reveal', 'pick', 'listen', 'judging', 'vote'].includes(g.phase)) player.stop();
     }
   }
-  if (S.game && ['listen', 'vote', 'reveal', 'qguess', 'qreveal', 'bid', 'sold', 'final'].includes(S.game.phase)) html = html.replace(/<\/section>\s*$/, `${reactBar()}</section>`);
-  if (S.game && !['lobby', 'final'].includes(S.game.phase)) html = html.replace(/<\/section>\s*$/, `<button class="quit" data-act="forfeit">🏳️ Runde verlassen</button></section>`);
+  if (S.game && ['listen', 'vote', 'reveal', 'qguess', 'qreveal', 'bid', 'sold', 'tresult', 'final'].includes(S.game.phase)) html = html.replace(/<\/section>\s*$/, `${reactBar()}</section>`);
+  if (S.game && !['lobby', 'final', 'tplay'].includes(S.game.phase)) html = html.replace(/<\/section>\s*$/, `<button class="quit" data-act="forfeit">🏳️ Runde verlassen</button></section>`);
   const scroll = key === lastKey ? window.scrollY : 0;
   app.innerHTML = html;
   const changed = key !== lastKey;
@@ -1471,6 +1498,7 @@ function render() {
   window.scrollTo(0, scroll);
   afterRender(changed);
   if (S.game?.phase === 'theme') spinReels();
+  if (S.game?.kind === 'tiles') TL.after();
   tick();
 }
 
@@ -1495,6 +1523,7 @@ function tick() {
   updateConnBanner();
   AU.tick();
   QZ.tick();
+  TL.tick();
   if (S.game?.phase === 'vote' && S.game.vote) {
     const left = Math.max(0, S.game.vote.endsAt + (S.role === 'guest' ? S.clock : 0) - Date.now());
     const vb = $('#vbar'); if (vb) vb.style.width = (left / VOTE_MS * 100) + '%';
@@ -1598,7 +1627,7 @@ function confirmSong(s) {
   const close = () => { sheet.classList.remove('open'); setTimeout(() => sheet.remove(), 250); };
   sheet.addEventListener('click', e => {
     if (e.target === sheet || e.target.closest('[data-cancel]')) close();
-    if (e.target.closest('[data-ok]')) { close(); if (S.game?.phase === 'pick') sendPick(s); if (S.game?.phase === 'qpick') { player.stop(); QZ.pick(s); } }
+    if (e.target.closest('[data-ok]')) { close(); if (S.game?.phase === 'pick') sendPick(s); if (S.game?.phase === 'qpick') { player.stop(); QZ.pick(s); } if (S.game?.phase === 'tpick') { player.stop(); TL.propose(s); } }
   });
 }
 
@@ -1691,6 +1720,9 @@ app.addEventListener('click', e => {
     joker: () => useJoker(a.dataset.k),
     vote: () => { if (S.game?.phase !== 'vote') return; buzz(20); if (S.role === 'host') hostVote(me(), a.dataset.p); else { S.game.vote.v[cfg.id] = a.dataset.p; S.net?.send({ t: 'vote', p: a.dataset.p }); render(); } },
     qnext: () => QZ.next(),
+    tok: () => TL.accept(),
+    tnext: () => TL.next(!!a.dataset.same),
+    tend: () => TL.end(),
     qunpick: () => QZ.pick(null),
     forfeit: () => {
       const g = S.game;
@@ -1713,6 +1745,7 @@ app.addEventListener('click', e => {
       S.game.players.forEach(p => { p.jk = []; p.hits = 0; });
       if (S.game.kind === 'auction') AU.start();
       else if (S.game.kind === 'quiz') QZ.start();
+      else if (S.game.kind === 'tiles') TL.start();
       else { makeTeams(S.game); hostThemePhase(); }
     },
     reroll: () => { if (S.game.phase === 'theme') hostSpin(); },
