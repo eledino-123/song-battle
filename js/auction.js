@@ -8,7 +8,7 @@ export { AUCTION_THEMES };
 const SOLD_MS = 2800;    // so lange bleibt „Verkauft!“ stehen
 
 export function initAuction(x) {
-  const { S, cfg, sync, toast, buzz, esc, avatarEl, isHost } = x;
+  const { S, cfg, sync, toast, buzz, beep, esc, avatarEl, isHost } = x;
 
   const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const active = g => g.players.filter(p => !p.left);
@@ -106,7 +106,7 @@ export function initAuction(x) {
     if (msg.t === 'pass') pass(p);
   }
 
-  let lastHigh = '', lastSec = '';
+  let lastHigh = '', lastSec = '', lastLeader = null;
   // Wird alle 250 ms aufgerufen (auch beim Gast, für Countdown-Anzeige)
   function tick() {
     const g = S.game;
@@ -116,10 +116,20 @@ export function initAuction(x) {
       const left = Math.max(0, g.a.endsAt + off - Date.now());
       // Jemand anders hat überboten → kurzes Vibrieren
       const hk = g.a.idx + ':' + (g.a.high ? g.a.high.id + g.a.high.amount : '');
-      if (hk !== lastHigh) { if (g.a.high && g.a.high.id !== cfg.id && lastHigh.startsWith(g.a.idx + ':')) buzz(25); lastHigh = hk; }
+      if (hk !== lastHigh) {
+        if (g.a.high && g.a.high.id !== cfg.id && lastHigh.startsWith(g.a.idx + ':')) {
+          // Ich war vorne und wurde überboten → deutlicher Hinweis, sonst nur ein kurzes Klicken
+          if (lastLeader === cfg.id) { toast('⚠️ Du wurdest überboten!'); if (!cfg.mute) beep([[660, 0, .12], [440, .13, .22]]); buzz([40, 50, 40]); }
+          else if (!cfg.mute) beep([[520, 0, .07]], .12);
+          const it = document.querySelector('.aitem'); if (it) { it.classList.remove('flash'); void it.offsetWidth; it.classList.add('flash'); }
+        }
+        lastHigh = hk; lastLeader = g.a.high?.id || null;
+      }
+      const card = document.querySelector('.aitem');
+      if (card) card.classList.toggle('last3', left > 0 && left <= 3000);
       // Letzte 3 Sekunden: jede Sekunde 3× kurz vibrieren
       const sec = Math.ceil(left / 1000);
-      if (sec >= 1 && sec <= 3 && lastSec !== g.a.idx + ':' + sec) { lastSec = g.a.idx + ':' + sec; buzz([35, 60, 35, 60, 35]); }
+      if (sec >= 1 && sec <= 3 && lastSec !== g.a.idx + ':' + sec) { lastSec = g.a.idx + ':' + sec; buzz([35, 60, 35, 60, 35]); if (!cfg.mute) beep(sec === 1 ? [[1046, 0, .09], [1046, .15, .09], [1046, .3, .09]] : [[880, 0, .08]]); }
       const el = document.getElementById('atime');
       if (el) {
         el.textContent = Math.ceil(left / 1000) + ' s';
@@ -136,6 +146,7 @@ export function initAuction(x) {
   function act(kind, amount) {
     const g = S.game;
     if (!g || g.phase !== 'bid') return;
+    if (!cfg.mute) beep(kind === 'bid' ? [[700, 0, .06], [990, .06, .1]] : [[300, 0, .1]], .14);
     if (S.role === 'host') { const p = g.players.find(q => q.id === cfg.id); return kind === 'bid' ? bid(p, amount) : pass(p); }
     S.net?.send(kind === 'bid' ? { t: 'bid', amount } : { t: 'pass' });
   }

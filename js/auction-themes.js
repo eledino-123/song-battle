@@ -117,6 +117,66 @@ export const AUCTION_THEMES = [
     ['🇳🇱', 'Lil Kleine', 5], ['🇳🇱', 'Boef', 6], ['🎹', 'Metro Boomin als Produzent', 9], ['🇬🇧', 'Central Cee', 8],
     ['🇩🇪', 'Luciano', 7], ['🇩🇪', 'RAF Camora', 8], ['🎙️', 'Ghostwriter', 4], ['📀', 'Eigenes Label', 6],
   ]),
+  A('kueche', '🍳', 'Die Traumküche', 'Bau die Küche, in der jeder gerne kocht (oder nur snackt).', [
+    ['🏝️', 'Riesige Kochinsel', 9], ['🧊', 'Doppeltür-Kühlschrank mit Eiswürfeln', 8], ['☕', 'Profi-Siebträgermaschine', 7], ['🍕', 'Echter Pizzaofen', 8],
+    ['🔪', 'Profi-Messerset', 5], ['🍦', 'Softeis-Maschine', 6], ['🧑‍🍳', 'Sternekoch für einen Monat', 9], ['🍷', 'Weinkühlschrank', 5],
+    ['🥤', 'Getränke-Zapfanlage', 6], ['🍿', 'Popcorn-Maschine', 4], ['🔥', 'Gasherd mit 6 Flammen', 7], ['🧼', 'Leise Spülmaschine', 5],
+    ['🌿', 'Kräutergarten am Fenster', 3], ['🍞', 'Toaster', 1], ['🍫', 'Schoko-Brunnen', 4], ['🪑', 'Barhocker aus Samt', 4],
+  ]),
+  A('bad', '🛁', 'Das Luxus-Badezimmer', 'Wellness pur: das schönste Bad der Welt.', [
+    ['🛁', 'Freistehende Badewanne', 9], ['🚿', 'Regendusche mit LED', 8], ['🧖', 'Eigene Dampfsauna', 8], ['🌡️', 'Fußbodenheizung', 7],
+    ['🪞', 'Smart-Spiegel mit Licht', 6], ['🧴', 'Teure Pflegeprodukte', 4], ['🔊', 'Wasserfeste Lautsprecher', 5], ['🌴', 'Pflanzen-Wand', 5],
+    ['🪟', 'Fenster mit Meerblick', 10], ['🫧', 'Whirlpool-Funktion', 8], ['🧺', 'Flauschige Handtücher', 3], ['🚽', 'Hightech-Dusch-WC', 5],
+    ['🕯️', 'Duftkerzen', 2], ['📺', 'Fernseher an der Wanne', 6], ['🦆', 'Quietscheentchen', 1], ['💡', 'Sternenhimmel-Decke', 6],
+  ]),
+  A('gym', '🏋️', 'Das perfekte Home-Gym', 'Trainieren ohne Fitnessstudio: Was kommt in deinen Keller?', [
+    ['🏋️', 'Power-Rack mit Langhantel', 9], ['🏃', 'Profi-Laufband', 7], ['🚴', 'Spinning-Bike', 6], ['🥊', 'Boxsack mit Ständer', 7],
+    ['🪞', 'Spiegelwand', 5], ['🧊', 'Eisbad-Tonne', 6], ['🧖', 'Sauna zur Erholung', 7], ['🔊', 'Laute Musikanlage', 6],
+    ['🧑‍🏫', 'Personal Trainer', 9], ['🥤', 'Protein-Bar mit Shakes', 5], ['🤸', 'Klimmzugstange', 4], ['🧘', 'Yoga-Ecke', 3],
+    ['🏊', 'Gegenstrom-Pool', 9], ['🚣', 'Rudergerät', 6], ['🧲', 'Kabelzugturm', 7], ['⏱️', 'Smartwatch', 3],
+  ]),
+  A('weltraum', '🚀', 'Die Weltraum-Mission', 'Ab ins All! Was nimmst du für die Mission zum Mars mit?', [
+    ['🚀', 'Hightech-Rakete', 10], ['👩‍🚀', 'Erfahrene Astronautin', 9], ['🧑‍🔬', 'Genialer Ingenieur', 9], ['🛰️', 'Kommunikations-Satellit', 7],
+    ['🥫', 'Weltraum-Nahrung für 2 Jahre', 8], ['🌱', 'Gewächshaus für Pflanzen', 7], ['🤖', 'Reparatur-Roboter', 8], ['🪐', 'Mars-Rover', 8],
+    ['💧', 'Wasser-Recycling-Anlage', 9], ['🔋', 'Solarpanels', 7], ['🩺', 'Bordarzt', 7], ['🎮', 'Spielkonsole gegen Langeweile', 3],
+    ['🧸', 'Glücksbringer', 1], ['🔭', 'Riesen-Teleskop', 5], ['🛏️', 'Schlafkapsel', 4], ['📸', 'Kamera für Selfies im All', 2],
+  ]),
+  A('fantasy', '🧙', 'Ausrüstung für den Fantasy-Helden', 'Du ziehst in den Kampf gegen den Drachen. Was nimmst du mit?', [
+    ['🗡️', 'Magisches Schwert', 9], ['🛡️', 'Unzerstörbarer Schild', 8], ['🐉', 'Eigener Drache', 10], ['🧙', 'Weiser Zauberer als Begleiter', 9],
+    ['🧪', 'Heiltränke', 7], ['🏹', 'Elfenbogen', 7], ['🪄', 'Zauberstab', 8], ['🐴', 'Schnelles Pferd', 5],
+    ['🗺️', 'Karte zum Schatz', 6], ['💍', 'Ring der Unsichtbarkeit', 9], ['🧥', 'Tarnumhang', 7], ['🍖', 'Proviant', 3],
+    ['🦉', 'Botenvogel', 4], ['🔦', 'Leuchtender Kristall', 4], ['🎻', 'Barde für Motivation', 2], ['⛏️', 'Zwergen-Spitzhacke', 4],
+  ]),
+  A('piraten', '🏴‍☠️', 'Das Piratenschiff', 'Stell die Crew und Ausrüstung für dein Piratenschiff zusammen.', [
+    ['⛵', 'Schnellstes Schiff der Meere', 10], ['💣', 'Kanonen', 8], ['🧭', 'Magischer Kompass', 8], ['🦜', 'Papagei', 3],
+    ['🗺️', 'Schatzkarte', 9], ['🧑‍✈️', 'Erfahrener Steuermann', 8], ['🍖', 'Schiffskoch', 6], ['⚔️', 'Säbel für alle', 6],
+    ['🔭', 'Fernrohr', 5], ['🛟', 'Rettungsboote', 5], ['🍾', 'Fass voller Vorräte', 5], ['🦈', 'Gezähmter Hai', 6],
+    ['🏴‍☠️', 'Furchteinflößende Flagge', 4], ['🎵', 'Shanty-Chor', 3], ['🪝', 'Enterhaken', 5], ['🐀', 'Schiffsratte', 1],
+  ]),
+  A('freizeitpark', '🎢', 'Dein eigener Freizeitpark', 'Bau den Freizeitpark, für den alle Schlange stehen.', [
+    ['🎢', 'Mega-Achterbahn mit Looping', 10], ['🌊', 'Wildwasserbahn', 8], ['🎡', 'Riesenrad', 6], ['👻', 'Geisterbahn', 6],
+    ['🪂', 'Freefall-Tower', 8], ['🏰', 'Märchenschloss', 5], ['🍭', 'Süßigkeiten-Land', 5], ['🎠', 'Karussell', 3],
+    ['🚗', 'Autoscooter', 5], ['💦', 'Wasserpark mit Rutschen', 8], ['🎆', 'Feuerwerk-Show', 7], ['🍔', 'Food-Court', 5],
+    ['🥽', 'VR-Achterbahn', 7], ['🧸', 'Losbude', 2], ['🦁', 'Mini-Zoo', 5], ['🎟️', 'Fast-Pass ohne Anstehen', 6],
+  ]),
+  A('tech', '📱', 'Das ultimative Tech-Setup', 'Die besten Gadgets, die man haben kann.', [
+    ['📱', 'Neuestes iPhone Pro Max', 8], ['💻', 'Top-MacBook', 8], ['🎧', 'Noise-Cancelling-Kopfhörer', 7], ['⌚', 'Smartwatch', 5],
+    ['🥽', 'VR/AR-Brille', 7], ['🚁', 'Kamera-Drohne', 7], ['📷', 'Profi-Kamera', 6], ['🔊', 'Smart-Speaker überall', 5],
+    ['🤖', 'Saugroboter', 4], ['🛴', 'E-Scooter', 5], ['🎮', 'Gaming-Handheld', 6], ['📺', 'Beamer fürs Heimkino', 7],
+    ['🔋', 'Powerbank', 2], ['🖨️', '3D-Drucker', 5], ['🏠', 'Smart-Home-System', 6], ['🪫', 'Altes Nokia', 1],
+  ]),
+  A('weihnachten', '🎄', 'Der perfekte Wunschzettel', 'Weihnachten! Welche Geschenke landen unter deinem Baum?', [
+    ['🎮', 'Neue Konsole', 9], ['👟', 'Limitierte Sneaker', 8], ['✈️', 'Reise-Gutschein', 9], ['📱', 'Neues Handy', 8],
+    ['💰', 'Geldgeschenk', 7], ['🎧', 'Kopfhörer', 6], ['🧸', 'Riesen-Teddy', 3], ['🍫', 'Schokoladen-Kalender', 3],
+    ['🎟️', 'Konzertkarten', 8], ['🧥', 'Winterjacke', 5], ['🧦', 'Socken', 1], ['💍', 'Schmuck', 6],
+    ['🛹', 'Skateboard', 4], ['📚', 'Buch', 2], ['🐶', 'Welpe', 9], ['🚗', 'Führerschein bezahlt', 9],
+  ]),
+  A('camping', '🏕️', 'Der perfekte Camping-Trip', 'Ab in die Natur: Was muss für den besten Camping-Trip mit?', [
+    ['🚐', 'Luxus-Wohnmobil', 10], ['🏕️', 'Großes Zelt', 7], ['🔥', 'Lagerfeuer-Set', 7], ['🛶', 'Kanu', 6],
+    ['🎸', 'Gitarre fürs Lagerfeuer', 5], ['🍢', 'Marshmallows', 4], ['🔦', 'Stirnlampe', 4], ['🛏️', 'Luftmatratze', 5],
+    ['🍖', 'Grill', 6], ['🧊', 'Kühlbox voller Getränke', 6], ['🔭', 'Teleskop für die Sterne', 5], ['🪢', 'Hängematte', 4],
+    ['🦟', 'Mückenspray', 3], ['🔌', 'Solar-Generator', 6], ['🐻', 'Bärenspray', 2], ['🎣', 'Angel', 4],
+  ]),
 ];
 
 export const auctionTheme = id => AUCTION_THEMES.find(t => t.id === id);

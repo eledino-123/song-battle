@@ -68,20 +68,8 @@ export async function keepAwake(on) {
 }
 document.addEventListener('visibilitychange', () => { if (want && document.visibilityState === 'visible') keepAwake(true); });
 
-// Vibration: Android über navigator.vibrate, iPhone (ab iOS 18) über den Schalter-Trick,
-// weil Safari keine Vibrations-Schnittstelle hat. Ein verstecktes Schalter-Element löst beim Umschalten ein haptisches Tippen aus.
-let sw = null;
+// Vibration: nur wo der Browser es kann (Android). Safari auf dem iPhone hat keine Vibrations-Schnittstelle,
+// dort geben Töne und Animationen das Feedback.
 export function haptic(pattern = 12) {
-  try { if (navigator.vibrate && navigator.vibrate(pattern)) return; } catch {}
-  try {
-    if (!sw) {
-      sw = document.createElement('label');
-      sw.setAttribute('aria-hidden', 'true');
-      sw.style.cssText = 'position:fixed;left:-200px;top:0;opacity:0;pointer-events:none';
-      sw.innerHTML = '<input type="checkbox" switch tabindex="-1">';
-      document.body.appendChild(sw);
-    }
-    const n = Array.isArray(pattern) ? Math.ceil(pattern.length / 2) : 1;
-    for (let i = 0; i < n; i++) setTimeout(() => sw.click(), i * 110);
-  } catch {}
+  try { navigator.vibrate?.(pattern); } catch {}
 }

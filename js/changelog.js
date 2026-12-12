@@ -6,6 +6,16 @@
 
 export const CHANGELOG = [
   {
+    version: 19,
+    date: '2026-12-12',
+    title: '10 neue Themen & Ton statt Vibration',
+    items: [
+      ['🆕', '10 neue Bieterduell-Themen', 'Traumküche, Luxus-Bad, Home-Gym, Weltraum-Mission, Fantasy-Held, Piratenschiff, Freizeitpark, Tech-Setup, Wunschzettel und Camping-Trip. Jetzt 28 Themen.'],
+      ['🔔', 'Ton & Blinken statt Vibration', 'Das iPhone erlaubt Webseiten kein Vibrieren. Darum gibt es jetzt Signaltöne: Ticken in den letzten 3 Sekunden, ein Ding beim Überbieten und ein Klick bei deinem Gebot. Die Karte blinkt rot im Countdown.'],
+      ['⚠️', '„Du wurdest überboten!“', 'Warst du vorne und jemand bietet mehr, erscheint oben ein Hinweis.'],
+    ],
+  },
+  {
     version: 18,
     date: '2026-12-12',
     title: 'Volle Bietzeit nach jedem Gebot',

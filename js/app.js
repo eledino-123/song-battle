@@ -1,5 +1,5 @@
 import { THEMES, randomTheme, themeProfile, themesFor, PACKS } from './themes.js';
-import { searchSongs, enrichSong, findCover, coverFor, findHook, whoosh, preload, deck, player, sound, STORES } from './music.js';
+import { searchSongs, enrichSong, findCover, coverFor, findHook, whoosh, beep, preload, deck, player, sound, STORES } from './music.js';
 import { judge, LANG_NAMES } from './judge.js';
 import { hostRoom, joinRoom, cleanCode } from './net.js';
 import { CHANGELOG, WELCOME } from './changelog.js';
@@ -1079,7 +1079,7 @@ function playListen(it, fade, withFx) {
 }
 
 /* ================= Rendern ================= */
-const AU = initAuction({ S, cfg, sync, toast, buzz, esc, avatarEl, isHost });
+const AU = initAuction({ S, cfg, sync, toast, buzz, beep, esc, avatarEl, isHost });
 let lastKey = '';
 function render() {
   let html, key;

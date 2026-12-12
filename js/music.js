@@ -244,6 +244,23 @@ function resetAudio() {
 window.addEventListener('pageshow', e => { if (e.persisted) resetAudio(); });
 const ready = () => actx && actx.state === 'running';
 
+// Kurze Signaltöne (Countdown-Ticken, Überboten-Ding). notes: [[Frequenz, Start s, Dauer s], …]
+export function beep(notes, vol = 0.18) {
+  const ctx = audioCtx();
+  if (!ctx) return;
+  if (ctx.state !== 'running') { try { ctx.resume(); } catch {} return; }
+  const t0 = ctx.currentTime + 0.01;
+  for (const [f, at, d] of notes) {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'triangle'; o.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, t0 + at);
+    g.gain.exponentialRampToValueAtTime(vol, t0 + at + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + d);
+    o.connect(g).connect(ctx.destination);
+    o.start(t0 + at); o.stop(t0 + at + d + 0.02);
+  }
+}
+
 // Übergangs-Sound: Rauschen, das nach oben zieht (Riser), plus ein tiefer Schlag beim Wechsel
 export function whoosh(dur = 1.4) {
   const ctx = audioCtx();
