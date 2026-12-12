@@ -405,3 +405,10 @@ input[readonly] { opacity: .75; }
 input { transition: border-color .2s, box-shadow .25s, background .2s; }
 .sheet { transition: transform .5s cubic-bezier(.32,1.25,.5,1); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
+
+/* Slotmaschine: eigene Abläufe behalten, nichts darf vor dem Walzenstopp sichtbar werden */
+.theme-screen.enter > * { animation: none; }
+.theme-screen.enter > .slot { animation: slotIn .4s cubic-bezier(.16,1,.3,1) both; }
+.theme-screen > .jackpot, .theme-screen.enter > .jackpot { animation: slotIn .5s cubic-bezier(.2,.8,.2,1) var(--d) both; }
+.theme-screen > .slot-after, .theme-screen.enter > .slot-after { animation: slotIn .4s cubic-bezier(.2,.8,.2,1) var(--d) both; }
+.theme-screen .slot-opt { animation: slotIn .45s cubic-bezier(.2,.8,.2,1) var(--d) both; }

@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    version: 13,
+    date: '2026-12-12',
+    title: 'Slotmaschine wieder sauber',
+    items: [
+      ['🎰', 'Kein Spoiler mehr', 'Das Thema erscheint erst, wenn die Walzen stehen, auch beim Jackpot.'],
+      ['🎯', 'Walzen stoppen exakt', 'Die Symbole landen wieder genau auf der Gewinnlinie.'],
+    ],
+  },
+  {
     version: 12,
     date: '2026-12-10',
     title: 'Musik bleibt an & neuer Look',

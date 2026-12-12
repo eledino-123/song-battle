@@ -715,7 +715,7 @@ function spinReels() {
   if (!g?.slot) return;
   const el = slotElapsed(g);
   document.querySelectorAll('.strip').forEach((s, r) => {
-    const h = s.firstElementChild?.getBoundingClientRect().height || 84;
+    const h = s.firstElementChild?.offsetHeight || 84; // offsetHeight: unabhängig von laufenden Einblend-Animationen
     const end = `translateY(${-s.dataset.n * h}px)`;
     const left = +s.dataset.stop - el;
     if (left <= 0) { s.style.transform = end; return; }
