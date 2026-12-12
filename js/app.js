@@ -1,4 +1,4 @@
-import { THEMES, randomTheme, themeProfile } from './themes.js';
+import { THEMES, randomTheme, themeProfile, themesFor, PACKS } from './themes.js';
 import { searchSongs, enrichSong, findCover, coverFor, findHook, whoosh, preload, deck, player, sound, STORES } from './music.js';
 import { judge, LANG_NAMES } from './judge.js';
 import { hostRoom, joinRoom, cleanCode } from './net.js';
@@ -11,7 +11,7 @@ const KEY = 'songbattle.v1';
 const AVATARS = ['😎', '🦁', '🐺', '🦊', '🐸', '👽', '🤖', '👑', '🔥', '💀', '🐉', '🦈', '🥷', '🧛', '🐼', '🦄', '🎧', '🍕'];
 const cfg = Object.assign({
   name: '', avatar: AVATARS[Math.floor(Math.random() * AVATARS.length)],
-  store: 'DE', apiKey: '', rounds: 5, time: 90, themeMode: 'choose', mode: 'rounds', target: 5, mute: false, transition: true, recent: [], account: '',
+  store: 'DE', apiKey: '', rounds: 5, time: 90, themeMode: 'choose', pack: 'rap', mode: 'rounds', target: 5, mute: false, transition: true, recent: [], account: '',
 }, JSON.parse(localStorage.getItem(KEY) || '{}'));
 // Spieler-ID pro Tab: so kann man zum Testen in zwei Tabs gegeneinander spielen.
 // Sie überlebt ein Neuladen, damit man nach einem Reload wieder im selben Spiel landet.
@@ -79,7 +79,7 @@ function newGame(code) {
   return {
     code, phase: 'lobby', hostId: cfg.id,
     players: [{ id: cfg.id, name: cfg.name, avatar: cfg.avatar, acc: myAcc()?.u || null, score: 0, wins: 0, online: true, picked: false, last: 0 }],
-    settings: { rounds: cfg.rounds, time: cfg.time, themeMode: cfg.themeMode, mode: cfg.mode, target: cfg.target },
+    settings: { rounds: cfg.rounds, time: cfg.time, themeMode: cfg.themeMode, pack: cfg.pack || 'rap', mode: cfg.mode, target: cfg.target },
     jury: cfg.apiKey ? 'ki' : 'app',
     round: 0, theme: null, usedThemes: [], suggestions: [],
     results: [], revealIdx: 0, history: [], endsAt: 0, ts: Date.now(),
@@ -208,7 +208,7 @@ function hostSpin() {
   const avoid = [...g.usedThemes, ...(cfg.recent || [])];
   const sug = [];
   while (sug.length < (jackpot ? 1 : 3)) {
-    const t = randomTheme([...avoid, ...sug.map(x => x.t)]);
+    const t = randomTheme([...avoid, ...sug.map(x => x.t)], g.settings.pack);
     if (!sug.includes(t)) sug.push(t);
   }
   g.suggestions = sug.map(x => ({ t: x.t, e: x.e, d: x.d || '' }));
@@ -340,7 +340,7 @@ async function startHosting(saved) {
     S.myPick = H.picks.get(cfg.id) || null;
     // Nach dem Neuladen bekommen alle 30 s Zeit, sich wieder zu melden
     S.game.players.forEach(p => { if (p.id !== cfg.id) H.seen.set(p.id, Date.now()); });
-    S.game.settings = { themeMode: 'choose', mode: 'rounds', target: 5, ...S.game.settings };
+    S.game.settings = { themeMode: 'choose', pack: 'rap', mode: 'rounds', target: 5, ...S.game.settings };
     const ph = S.game.phase;
     if (ph === 'judging') { S.game.phase = 'listen'; setTimeout(hostVerdict, 0); }
     if (ph === 'listen') { H.verdict = judgePicks().verdict; H.timer = setTimeout(hostListenNext, Math.max(0, S.game.listen.endsAt - Date.now())); }
@@ -642,6 +642,8 @@ function vLobby() {
     ${isHost() ? `
     <div class="card">
       <p class="lbl">Themen</p>
+      <div class="seg" data-set="pack">${PACKS.map(([v, l]) => `<button data-v="${v}" class="${(g.settings.pack || 'rap') === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <p class="hint pack-hint">${packText(g.settings.pack)}</p>
       <div class="seg" data-set="themeMode">${[['choose', '🎰 Host wählt aus 3'], ['random', '🎲 Komplett zufällig']].map(([v, l]) => `<button data-v="${v}" class="${g.settings.themeMode === v ? 'on' : ''}">${l}</button>`).join('')}</div>
       <p class="lbl">Spielmodus</p>
       <div class="seg" data-set="mode">${[['rounds', '🔢 Feste Runden'], ['wins', '🏆 Wer zuerst …']].map(([v, l]) => `<button data-v="${v}" class="${g.settings.mode === v ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -657,10 +659,11 @@ function vLobby() {
     <button class="btn primary big" data-act="start" ${g.players.length < 2 ? 'disabled' : ''}>${g.players.length < 2 ? 'Warte auf Mitspieler…' : '▶ Spiel starten'}</button>
     ` : `
     <div class="card center wait"><div class="dots"><i></i><i></i><i></i></div><p>Warte, bis der Host startet…</p>
-      <p class="hint">${modeText(g)} · ${g.settings.time}s pro Wahl · ${g.settings.themeMode === 'random' ? '🎲 Zufallsthemen' : '🎰 Host wählt Thema'} · ${g.jury === 'ki' ? '🤖 KI-Jury' : '🎛️ App-Jury'}</p></div>`}
+      <p class="hint">${modeText(g)} · ${g.settings.time}s pro Wahl · ${(PACKS.find(x => x[0] === (g.settings.pack || 'rap')) || PACKS[0])[1]} · ${g.settings.themeMode === 'random' ? '🎲 Zufallsthemen' : '🎰 Host wählt Thema'} · ${g.jury === 'ki' ? '🤖 KI-Jury' : '🎛️ App-Jury'}</p></div>`}
   </section>`;
 }
 
+const packText = p => p === 'pop' ? 'Englischer Pop, TikTok-Trends & Mainstream-R&B: Drake, Bieber, Ariana & Co.' : p === 'mix' ? 'Alle Themen gemischt: Rap und Pop.' : 'Rap, Deutschrap, FR, NL, Drill & Co.';
 const winsMode = g => g.settings.mode === 'wins';
 const modeText = g => winsMode(g) ? `Wer zuerst ${g.settings.target} Runden gewinnt` : `${g.settings.rounds} Runden`;
 function roundBadge(g) { return `<span class="rbadge">${winsMode(g) ? `Runde ${g.round} · Ziel ${g.settings.target} 🏆` : `Runde ${g.round}/${g.settings.rounds}`}</span>`; }
@@ -674,7 +677,7 @@ function slotHtml(g) {
     const final = g.suggestions[jp ? 0 : r];
     const n = 16 + r * 5;
     const items = [];
-    for (let i = 0; i < n; i++) items.push(THEMES[Math.floor(Math.random() * THEMES.length)].e);
+    for (let i = 0; i < n; i++) { const pool = themesFor(g.settings.pack); items.push(pool[Math.floor(Math.random() * pool.length)].e); }
     items.push(final.e);
     return `<div class="reel"><div class="strip" data-n="${n}" data-stop="${SLOT_STOPS[r]}">${items.map(e => `<span>${esc(e)}</span>`).join('')}</div></div>`;
   });

@@ -6,6 +6,16 @@
 
 export const CHANGELOG = [
   {
+    version: 14,
+    date: '2026-12-12',
+    title: 'Neuer Modus: Pop & TikTok',
+    items: [
+      ['📱', 'Themen-Paket wählbar', 'In der Lobby unter „Themen“: 🎤 Hip-Hop & Rap, 📱 Pop & TikTok oder 🔀 Mix aus allem.'],
+      ['🎤', '42 neue Pop-Themen', 'TikTok-Hits, Dance-Challenges, Drake-Vibe, Ariana-Energie, Bieber-Ära, Taylor-Moment, Breakup-Songs, Sommerhits und mehr, jeweils mit kurzer Erklärung.'],
+      ['🎛️', 'Jury kennt Pop', 'Die App-Jury achtet bei Pop-Themen auf Pop, R&B und englische Songs.'],
+    ],
+  },
+  {
     version: 13,
     date: '2026-12-12',
     title: 'Slotmaschine wieder sauber',

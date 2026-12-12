@@ -168,6 +168,56 @@ export const THEMES = [
   T('🗺️', 'Bester Song, weder Deutsch noch Englisch', [...RAP, 'world', 'latin', 'afro'], { kw: [] }),
 ];
 
+// ——— Pop & TikTok: englischer Pop, Mainstream-R&B, Drake/Bieber/Ariana-Vibes (eigenes Themen-Paket) ———
+const P = (e, t, g, d, o = {}) => ({ e, t, g, d, pack: 'pop', lang: 'en', ...o });
+const MAIN = [...POP, ...RNB, ...DANCE, 'hip-hop', 'rap'];
+const SOFT = [...POP, ...RNB, 'singer', 'acoustic', 'indie'];
+const STARS = ['drake', 'bieber', 'ariana', 'grande', 'weeknd', 'taylor', 'swift', 'dua lipa', 'billie', 'eilish', 'olivia', 'rodrigo', 'sabrina', 'carpenter', 'harry styles', 'ed sheeran', 'doja', 'sza', 'bruno mars', 'rihanna', 'selena', 'miley', 'post malone', 'shawn mendes', 'charli', 'chappell', 'tate mcrae', 'lady gaga', 'beyoncé', 'beyonce', 'travis scott', 'future', 'lil nas', 'khalid', 'camila'];
+export const POP_THEMES = [
+  P('📱', 'Der größte TikTok-Hit', [...POP, ...DANCE, ...RNB, 'hip-hop'], 'Der Sound, der gerade (oder zuletzt) auf jeder For-You-Page lief.', { era: [2019, 2030], kw: ['viral', 'trend', 'dance', 'baby', 'oh', 'yeah'], lang: undefined }),
+  P('💃', 'TikTok-Dance-Challenge', [...POP, ...DANCE, 'hip-hop', 'afro'], 'Ein Song, zu dem alle dieselbe Choreo nachgetanzt haben.', { era: [2018, 2030], kw: ['dance', 'move', 'body', 'shake', 'step', 'bounce', 'say so', 'renegade', 'wiggle'], lang: undefined }),
+  P('🦉', 'Drake-Vibe: nachts, nachdenklich, Toronto', [...RNB, 'hip-hop', 'rap', ...POP], 'Melodisch, ein bisschen traurig, ein bisschen Flex. So wie ein typischer Drake-Song.', { kw: ['drake', 'night', 'feel', 'hotline', 'started', 'god', 'toronto', '6', 'ex', 'call', 'passion'] }),
+  P('🎤', 'Ariana-Energie: hohe Töne, viel Attitude', [...POP, ...RNB], 'Große Stimme, Pferdeschwanz-Energie und Pop mit R&B-Einschlag.', { ex: false, kw: ['ariana', 'thank u', 'next', '7 rings', 'positions', 'side', 'god', 'yes', 'baby', 'boyfriend'] }),
+  P('💜', 'Justin-Bieber-Ära', [...POP, ...RNB, ...DANCE], 'Von „Baby“ bis „Peaches“: ein Song, der nach Bieber klingt oder von ihm ist.', { ex: false, kw: ['bieber', 'baby', 'sorry', 'love yourself', 'peaches', 'ghost', 'stay', 'yummy', 'mean'] }),
+  P('🌟', 'Der Song, den jeder Popstar beneidet', MAIN, 'Ein Welthit, bei dem jeder denkt: „Den hätte ich gern geschrieben.“', { kw: [...STARS, 'love', 'baby'] }),
+  P('🎶', 'Ohrwurm, der nie wieder rausgeht', [...POP, ...DANCE], 'Einmal gehört und tagelang im Kopf. Der eingängigste Refrain gewinnt.', { ex: false, kw: ['oh', 'na na', 'la la', 'hey', 'baby', 'yeah', 'ooh'] }),
+  P('💔', 'Breakup-Song zum Mitschreien', [...POP, ...RNB, 'alternative'], 'Trennungsschmerz, aber so, dass man im Auto lauthals mitsingt.', { ex: false, kw: [...SAD, 'drivers', 'license', 'without you', 'goodbye', 'ex', 'over', 'traitor', 'happier', 'someone'] }),
+  P('💅', 'Selbstbewusst nach der Trennung', [...POP, ...RNB, ...DANCE], 'Ex? Wer? Ein Song über Selbstliebe und Weiterziehen.', { ex: false, kw: ['flowers', 'thank u', 'next', 'new rules', 'myself', 'better', 'single', 'bye', 'queen'] }),
+  P('🌸', 'Sommerhit mit Strand-Gefühl', [...POP, ...DANCE, 'latin', 'afro', 'reggae'], 'Leicht, warm, gute Laune: der Song für Sonnenuntergang und Cocktails.', { kw: ['summer', 'sun', 'beach', 'island', 'paradise', 'tropical', 'watermelon', 'sugar', 'holiday'] }),
+  P('🪩', 'Club-Pop zum Durchtanzen', [...POP, ...DANCE], 'Discokugel, Bass, alle Arme hoch: Pop, der für die Tanzfläche gemacht ist.', { kw: [...PARTY, 'levitating', 'disco', 'dance', 'floor', 'tonight', 'lights'] }),
+  P('🌙', 'Sad-Girl/Sad-Boy-Hour', [...SOFT, 'alternative'], 'Leise, verletzlich, Kopfhörer auf. Für die Nacht, wenn man zu viel nachdenkt.', { ex: false, kw: [...SAD, 'night', 'lonely', 'blue', 'sad', 'cry', 'tired', 'happier'] }),
+  P('🎸', 'Pop-Punk-Revival', ['pop', 'punk', 'rock', 'alternative'], 'Gitarren, Teenie-Drama und Wut im Bauch: Pop mit Punk-Attitude.', { kw: ['good 4 u', 'misery', 'bad', 'sour', 'angry', 'jealous', 'brutal', 'rock'] }),
+  P('✨', 'Main-Character-Moment im Alltag', [...POP, ...RNB, 'indie'], 'Der Song, bei dem du dich auf dem Weg zum Bäcker wie im Musikvideo fühlst.', { kw: ['star', 'main', 'golden', 'shine', 'dream', 'life', 'golden hour', 'sunflower'] }),
+  P('👑', 'Diva-Moment mit großer Stimme', [...POP, ...RNB, 'soul'], 'Eine Stimme, die den Raum füllt: Power-Vocals, die Gänsehaut machen.', { ex: false, kw: ['beyonce', 'beyoncé', 'adele', 'ariana', 'whitney', 'hello', 'halo', 'listen', 'rise', 'easy on me'] }),
+  P('🎹', 'Pop-Ballade am Klavier', [...SOFT, 'piano'], 'Nur Stimme und Klavier, und trotzdem geht es tief.', { ex: false, kw: ['piano', 'someone like you', 'perfect', 'all of me', 'say something', 'love', 'heart', 'lose'] }),
+  P('🔥', 'Hip-Hop-Hit, den auch deine Mama kennt', ['hip-hop', 'rap', ...RNB, ...POP], 'Rap, aber Mainstream: ein Chart-Hit, den wirklich jeder schon gehört hat.', { kw: ['drake', 'travis', 'post malone', 'sunflower', 'gods plan', 'sicko', 'rockstar', 'old town', 'hotline', 'one dance'] }),
+  P('🕺', 'Song mit dem besten Musikvideo', MAIN, 'Ein Song, dessen Video man sofort vor Augen hat.', { kw: ['video', 'thriller', 'gangnam', 'bad guy', 'blinding', 'shake', 'dance'] }),
+  P('🌃', 'Synthwave-Pop wie aus den 80ern', [...POP, 'synth', 'electronic', ...DANCE], 'Neonlichter und Retro-Synthesizer: moderner Pop mit 80er-Sound.', { kw: ['blinding lights', 'neon', 'night', 'drive', 'lights', 'midnight', 'save your tears', 'electric'] }),
+  P('💌', 'Verliebt-Song: Schmetterlinge im Bauch', [...POP, ...RNB], 'Frisch verliebt, alles ist rosa. Der süßeste Lovesong gewinnt.', { ex: false, kw: [...LOVE, 'crush', 'kiss', 'butterflies', 'lover', 'perfect', 'adore'] }),
+  P('🚗', 'Roadtrip-Singalong', [...POP, ...DANCE, 'indie', 'rock'], 'Fenster runter, Freunde im Auto, alle singen mit.', { kw: ['drive', 'road', 'car', 'ride', 'highway', 'summer', 'go', 'run', 'free'] }),
+  P('🏋️', 'Pop-Song fürs Workout', [...POP, ...DANCE, 'hip-hop'], 'Schnell, motivierend, Energie pur: Pop, der dich durchs Training zieht.', { kw: ['stronger', 'power', 'run', 'fight', 'work', 'unstoppable', 'titanium', 'go', 'higher'] }),
+  P('🎄', 'Song, der jeden Winter zurückkommt', [...POP, ...RNB, 'holiday', 'christmas'], 'Kälte, Lichter, Gemütlichkeit: Winter- oder Weihnachts-Pop.', { kw: ['christmas', 'winter', 'snow', 'santa', 'december', 'holiday', 'cold', 'mistletoe'] }),
+  P('📼', 'Pop-Klassiker der 2000er', [...POP, ...RNB, ...DANCE], 'Britney, Usher, Black Eyed Peas: der beste Pop-Hit aus den 2000ern.', { era: [2000, 2009], kw: ['baby', 'toxic', 'umbrella', 'yeah', 'crazy', 'hey', 'party', 'feeling'] }),
+  P('📀', 'Pop-Hit der 2010er', [...POP, ...RNB, ...DANCE], 'Die goldene Ära von One Direction, Rihanna und Ed Sheeran.', { era: [2010, 2019], kw: ['love', 'night', 'tonight', 'shape', 'happy', 'party', 'girl'] }),
+  P('🆕', 'Bester Pop-Song der 2020er', [...POP, ...RNB, ...DANCE], 'Ein Hit aus den letzten Jahren, der bleiben wird.', { era: [2020, 2030] }),
+  P('🤝', 'Bestes Pop-Feature', MAIN, 'Zwei Stars auf einem Song: das beste Duett oder Feature.', { kw: ['feat', 'ft.', 'with', '&', ' x '] }),
+  P('😈', 'Bad-Girl/Bad-Boy-Pop', [...POP, ...RNB, 'hip-hop'], 'Pop mit Ecken und Kanten: frech, sexy, ein bisschen gefährlich.', { kw: ['bad', 'guy', 'villain', 'dangerous', 'toxic', 'wicked', 'devil', 'liar', 'sin'] }),
+  P('🛁', 'Self-Care-Sonntag', [...SOFT, 'r&b', 'lo-fi'], 'Gesichtsmaske, Kerzen, Ruhe: entspannter Pop oder R&B.', { ex: false, kw: ['calm', 'slow', 'easy', 'sunday', 'peace', 'golden', 'chill', 'soft', 'self'] }),
+  P('🎓', 'Song, der dich an die Schulzeit erinnert', [...POP, ...RNB, ...DANCE, 'hip-hop'], 'Hast du auf dem Pausenhof oder bei Klassenfahrten rauf und runter gehört.', { era: [2008, 2022], kw: ['school', 'young', 'summer', 'party', 'remember', 'forever', 'teenage'] }),
+  P('🌈', 'Gute-Laune-Song, der jeden Tag rettet', [...POP, ...DANCE, 'funk'], 'Unmöglich, dabei schlechte Laune zu haben.', { ex: false, kw: ['happy', 'good', 'sunshine', 'feeling', 'smile', 'shake', 'uptown', 'dance', 'can\'t stop'] }),
+  P('🧊', 'Cooler R&B-Groove', [...RNB, ...POP], 'Smooth, lässig, ein Hauch Sexy: moderner R&B wie SZA oder The Weeknd.', { kw: ['sza', 'weeknd', 'kill bill', 'snooze', 'earned', 'smooth', 'slow', 'body', 'night'] }),
+  P('🎆', 'Stadion-Hymne zum Mitsingen', [...POP, 'rock', ...DANCE], 'Tausende Leute singen mit: Pop für die ganz große Bühne.', { kw: ['we', 'together', 'forever', 'fireworks', 'firework', 'believer', 'thunder', 'counting stars', 'ooh'] }),
+  P('🦋', 'Taylor-Swift-Moment', [...POP, 'country', 'indie', 'alternative'], 'Storytelling, Bridge zum Ausrasten, Easter Eggs: Taylor-Energie.', { ex: false, kw: ['taylor', 'swift', 'love story', 'shake it off', 'anti-hero', 'cruel summer', 'blank space', 'style'] }),
+  P('🍒', 'Sabrina & Olivia: neuer Pop', [...POP, 'alternative'], 'Frischer, frecher Pop der neuen Generation, z. B. Sabrina Carpenter oder Olivia Rodrigo.', { era: [2020, 2030], kw: ['sabrina', 'carpenter', 'olivia', 'rodrigo', 'espresso', 'please please', 'vampire', 'good 4 u', 'chappell', 'tate'] }),
+  P('🎧', 'Song, den du heimlich feierst', [...POP, ...DANCE], 'Ein Guilty Pleasure: peinlich gut, aber du stehst dazu.', { ex: false, kw: ['baby', 'call me', 'maybe', 'party', 'oops', 'barbie', 'girl', 'boy'] }),
+  P('🌍', 'Weltweiter Nummer-1-Hit', MAIN, 'Ein Song, der in fast jedem Land auf Platz 1 war.', { kw: ['despacito', 'shape of you', 'blinding', 'uptown', 'one dance', 'old town', 'bad guy', 'flowers'] }),
+  P('🎬', 'Song aus einem Film oder einer Serie', [...POP, 'soundtrack', ...RNB], 'Hat einen Film-, Serien- oder Netflix-Moment unvergesslich gemacht.', { kw: ['soundtrack', 'from the', 'motion picture', 'barbie', 'wednesday', 'stranger', 'euphoria', 'shallow'] }),
+  P('😌', 'Akustik-Song am Lagerfeuer', [...SOFT, 'folk', 'acoustic'], 'Gitarre, Sterne, Freunde: ein ruhiger Song zum Mitsummen.', { ex: false, kw: ['acoustic', 'perfect', 'photograph', 'riptide', 'home', 'stars', 'fire'] }),
+  P('🔁', 'Pop-Song auf Dauerschleife', [...POP, ...RNB, ...DANCE], 'Den hörst du gerade 20-mal am Tag.', { kw: [] }),
+  P('🪞', 'Song, der dich selbstbewusst macht', [...POP, ...RNB, 'hip-hop'], 'Der Hype-Song vor dem Spiegel, bevor du rausgehst.', { kw: ['confident', 'boss', 'queen', 'king', 'good', 'juice', 'truth hurts', 'feeling', 'myself', 'beautiful'] }),
+  P('🎉', 'Erster Song auf der Hausparty', [...POP, ...DANCE, 'hip-hop'], 'Läuft er, ist die Party eröffnet.', { kw: PARTY }),
+];
+
 // Kurze Erklärung zu jedem Thema (wird in der Slotmaschine und während der Runde angezeigt)
 const DESC = {
  "Aggressiver Rap – maximale Aura": "Hart, laut, einschüchternd: ein Track, bei dem man sofort Respekt hat.",
@@ -308,7 +358,13 @@ const DESC = {
  "Song in einer Sprache, die keiner versteht – aber alle fühlen": "Keiner versteht den Text, aber jeder spürt den Vibe.",
  "Bester Song, weder Deutsch noch Englisch": "Freie Wahl in jeder anderen Sprache."
 };
-for (const x of THEMES) x.d = DESC[x.t] || '';
+for (const x of THEMES) { x.d = DESC[x.t] || ''; x.pack = 'rap'; }
+// Alle Themen (für Suche nach Titel) und die Pakete zur Auswahl in der Lobby
+export const RAP_THEMES = [...THEMES];
+for (const x of POP_THEMES) if (x.lang === undefined) delete x.lang;
+THEMES.push(...POP_THEMES);
+export const PACKS = [['rap', '🎤 Hip-Hop & Rap'], ['pop', '📱 Pop & TikTok'], ['mix', '🔀 Mix']];
+export const themesFor = pack => pack === 'pop' ? POP_THEMES : pack === 'mix' ? THEMES : RAP_THEMES;
 
 // Ein paar Zusätze für Themen, die der Host selbst eingibt (Stichwort im Text → Profil)
 const HINTS = [
@@ -360,8 +416,9 @@ export function themeProfile(text) {
   return p;
 }
 
-export function randomTheme(used = []) {
-  const pool = THEMES.filter(x => !used.includes(x.t));
-  const list = pool.length ? pool : THEMES;
+export function randomTheme(used = [], pack = 'rap') {
+  const all = themesFor(pack);
+  const pool = all.filter(x => !used.includes(x.t));
+  const list = pool.length ? pool : all;
   return list[Math.floor(Math.random() * list.length)];
 }
