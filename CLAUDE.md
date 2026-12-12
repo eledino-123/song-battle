@@ -20,3 +20,15 @@
 - Auswahl über ☰ auf dem Startbildschirm (`cfg.game`: song|auction). Raum hat `g.kind`.
 - `js/auction.js` (`initAuction(ctx)`: Host-Logik, Ansichten, tick), Themen in `js/auction-themes.js` (Gegenstand: [Emoji, Name, Wert 1–10]).
 - Phasen: lobby → bid → sold → … → ajudge → final. Gast schickt `{t:"bid",amount}` / `{t:"pass"}`. Bewertung: `judgeLoadouts` in judge.js (KI oder App-Jury) + `saveBonus` (max. 20).
+
+## Errate den Song (drittes Spiel)
+- `cfg.game`/`g.kind` = `quiz`. `js/quiz.js` (`initQuiz(ctx)`). Phasen: lobby → qpick (nur Modus „Spieler wählen“) → qload → qguess → qreveal → … → final.
+- Der echte Song bleibt beim Host geheim (`secret`, wird über `persist()` als `quiz` gespeichert); im Spielstand steht beim Raten nur die Hörprobe.
+- Gast schickt `{t:"qpick",song}`, `{t:"qunpick"}`, `{t:"guess",song}`. Treffer = gleiche ID oder gleicher normalisierter Titel + Artist (`sameSong`).
+
+## Song-Battle-Extras
+- Publikumsvoting (`settings.vote`, ab 4 Spielern): Phase `vote`, `{t:"vote",p}`; Jury und Publikum je 50 % (`mergeVotes`).
+- Joker (`settings.jokers`): `{t:"joker",k}` mit x2, thief, spy, reroll; jeder einmal pro Spiel (`p.jk`).
+- Teams (`settings.teams`, genau 4 Spieler): `g.teams`, Rundensieg nach Teamsumme. Teamspiele zählen nicht in die ewige Bilanz.
+- Live-Reaktionen: Gast schickt `{t:"react",e}` an den Host. Der Host verteilt sie über den nicht gespeicherten MQTT-Kanal `<CODE>/fx`.
+- Saison & Erfolge: `js/season.js`, lokal pro Konto. Saisonstand wird am Ende über `{t:"season"}` / `g.season` ausgetauscht.

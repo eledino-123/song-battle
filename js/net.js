@@ -86,7 +86,7 @@ function watch(client, onStatus) {
 }
 
 /** Host: öffnet einen Raum (oder übernimmt ihn nach einem Neuladen wieder, wenn `code` gesetzt ist). */
-export async function hostRoom({ code, message, status }) {
+export async function hostRoom({ code, message, status, react }) {
   code = code || makeCode();
   const clients = brokers().map(u => connect(u));
   const client = await new Promise((resolve, reject) => {
@@ -111,6 +111,8 @@ export async function hostRoom({ code, message, status }) {
     publish(game) {
       client.publish(topic(code, 'state'), JSON.stringify(game), { qos: 1, retain: true });
     },
+    // Live-Reaktionen: kurz, nicht gespeichert (wer später kommt, sieht sie nicht)
+    fx(msg) { client.publish(topic(code, 'fx'), JSON.stringify(msg), { qos: 0 }); },
     close(keep = false) {
       unwatch();
       // keep: Endstand liegen lassen (z. B. Host gibt auf → Mitspieler sieht noch seinen Sieg)
@@ -123,7 +125,7 @@ export async function hostRoom({ code, message, status }) {
 }
 
 /** Mitspieler: sucht den Raum auf allen Servern und bleibt mit dem verbunden, auf dem er liegt. */
-export async function joinRoom(code, { id, state, status }) {
+export async function joinRoom(code, { id, state, status, react }) {
   const will = { topic: topic(code, 'up'), payload: JSON.stringify({ t: 'bye', id, will: true }), qos: 1, retain: false };
   const clients = brokers().map(u => connect(u, { will }));
   const client = await new Promise((resolve, reject) => {
@@ -147,9 +149,12 @@ export async function joinRoom(code, { id, state, status }) {
   });
   const unwatch = watch(client, status);
   client.removeAllListeners('message');
+  client.subscribe(topic(code, 'fx'), { qos: 0 });
+  client.on('connect', () => client.subscribe(topic(code, 'fx'), { qos: 0 }));
   client.on('message', (tp, buf) => {
-    if (tp !== topic(code, 'state')) return;
     let g; try { g = JSON.parse(buf.toString()); } catch { return; }
+    if (tp === topic(code, 'fx')) { react?.(g); return; }
+    if (tp !== topic(code, 'state')) return;
     state(g);
   });
   return {

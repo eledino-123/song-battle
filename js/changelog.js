@@ -6,6 +6,20 @@
 
 export const CHANGELOG = [
   {
+    version: 20,
+    date: '2026-12-12',
+    title: 'Neues Spiel: Errate den Song 🎧 & viele Extras',
+    items: [
+      ['🎧', 'Errate den Song', 'Neu im ☰-Menü: Ein Song läuft bei allen gleichzeitig. Such ihn im ganzen Apple-Music-Katalog und tipp auf den richtigen Treffer. Je schneller, desto mehr Punkte. Die Songs wählen entweder die Spieler heimlich aus oder die App spielt zufällige Hits.'],
+      ['🍎', 'Zu Apple Music', 'Nach jeder Runde gibt es unten einen Knopf, der dich direkt zum Gewinnersong in Apple Music bringt. Im Endergebnis hat jeder Song einen 🍎-Link.'],
+      ['👥', 'Publikumsvoting', 'Ab 4 Spielern in der Lobby einschaltbar: Nach der Hörrunde stimmen alle ab. Jury und Publikum zählen je 50 %.'],
+      ['🃏', 'Joker & Power-ups', 'In der Lobby einschaltbar. Jeder hat einmal pro Spiel: ✖️2 Doppelte Punkte, ⏱️ Zeitdieb, 🕵️ Spion und 🎰 Neues Thema.'],
+      ['🤝', 'Teams 2 gegen 2', 'Mit genau 4 Spielern in der Lobby einschaltbar. Die Teams werden ausgelost, die Punkte beider Spieler zählen zusammen.'],
+      ['🔥', 'Live-Reaktionen', 'Schick 🔥😂💀😍👎🤯 während der Hörrunde und beim Aufdecken. Alle sehen sie live aufsteigen.'],
+      ['🏅', 'Saison-Rangliste & Erfolge', 'Jeden Monat eine neue Saison mit Punkten und Rangliste deiner Freunde (mit Konto). Dazu 14 Erfolge zum Freischalten. Zu finden im ☰-Menü und am Spielende.'],
+    ],
+  },
+  {
     version: 19,
     date: '2026-12-12',
     title: '10 neue Themen & Ton statt Vibration',
