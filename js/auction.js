@@ -6,7 +6,6 @@ import { judgeLoadouts, saveBonus } from './judge.js';
 
 export { AUCTION_THEMES };
 const SOLD_MS = 2800;    // so lange bleibt „Verkauft!“ stehen
-const EXTEND_MS = 5000;  // nach jedem Gebot mindestens noch so lange Zeit
 
 export function initAuction(x) {
   const { S, cfg, sync, toast, buzz, esc, avatarEl, isHost } = x;
@@ -52,7 +51,7 @@ export function initAuction(x) {
     if (!canBid(g, p) || !(amount >= minBid(a)) || amount > p.money) return;
     a.high = { id: p.id, amount };
     a.bids = [...a.bids, { id: p.id, amount }].slice(-6);
-    a.endsAt = Math.max(a.endsAt, Date.now() + EXTEND_MS);
+    a.endsAt = Date.now() + g.settings.bidTime * 1000; // jedes Gebot startet die volle Bietzeit neu
     sync();
     if (!stillIn(g).length) resolve(); // keiner kann mehr überbieten
   }

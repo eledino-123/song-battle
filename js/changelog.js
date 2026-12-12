@@ -6,6 +6,14 @@
 
 export const CHANGELOG = [
   {
+    version: 18,
+    date: '2026-12-12',
+    title: 'Volle Bietzeit nach jedem Gebot',
+    items: [
+      ['⏱️', 'Timer startet neu', 'Im Bieterduell beginnt nach jedem Gebot wieder die volle Bietzeit aus der Lobby, z. B. 30 Sekunden, statt nur 5 Sekunden.'],
+    ],
+  },
+  {
     version: 17,
     date: '2026-12-12',
     title: 'Vibration & längere Bietzeit',
