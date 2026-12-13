@@ -765,7 +765,7 @@ function vHome() {
         <li>Einer sucht ein Lied aus Apple Music, z. B. <i>„Flashing Lights“</i>. Der andere spielt mit oder schlägt ein anderes vor.</li>
         <li>Die App erkennt das Tempo (BPM) des Liedes und setzt die Tasten genau auf die Schläge. Alle bekommen dieselben Tasten.</li>
         <li>Tasten fallen in 4 Spuren und werden mit der Zeit schneller. Tipp jede Taste an: 100 Punkte plus Combo. Tippst du, wenn sie unten ankommt (im Takt), gibt es PERFEKT +50.</li>
-        <li>Lange Tasten gedrückt halten, bis sie ganz durch sind: Punkte fürs Halten plus Bonus. Zu früh loslassen oder daneben tippen kostet die Combo.</li>
+        <li>Lange Tasten: kurz antippen reicht. Wer sie gedrückt hält, bis sie durch sind, bekommt Extra-Punkte und einen Bonus. Daneben tippen kostet die Combo.</li>
         <li>Länger spielen: Im Medley kommen nach eurem Lied weitere Hits vom selben Artist (bis 2,5 Minuten).</li>
         <li>Wer mehr Punkte hat, gewinnt das Lied. Danach: Revanche, neues Lied oder Ende.</li>
       </ol>

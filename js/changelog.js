@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    version: 27,
+    date: '2026-12-13',
+    title: 'Tasten-Duell: lange Tasten einfacher',
+    items: [
+      ['👆', 'Antippen reicht', 'Lange Tasten musst du nicht mehr bis zum Ende halten. Kurz antippen zählt als Treffer, ohne Abzug und ohne dass die Combo weg ist. Wer trotzdem hält, bekommt Extra-Punkte und einen Bonus.'],
+      ['🔝', 'Anzeige kleiner und oben', '„PERFEKT“, „DANEBEN“ und die Combo stehen jetzt klein ganz oben im Spielfeld und verdecken die Tasten nicht mehr.'],
+    ],
+  },
+  {
     version: 26,
     date: '2026-12-13',
     title: 'Tasten-Duell: Verlassen-Knopf',

@@ -407,7 +407,8 @@ export function initTiles(x) {
     if (n.hit !== 'hold') return;
     const t = songTime();
     holdPts(n, t);
-    if (n.t + n.h - t > 0.18) { n.hit = 'rel'; play.combo = 0; judge('ZU FRÜH LOSGELASSEN', 'bad'); }
+    // kurz antippen reicht: kein Abzug, keine Combo weg; nur der Halte-Bonus fehlt
+    if (n.t + n.h - t > 0.18) n.hit = 'rel';
     else holdDone(n);
   }
   function holdPts(n, t) {
@@ -515,7 +516,7 @@ export function initTiles(x) {
       c.fillText(String(Math.ceil(-t)), W / 2, H * 0.42);
       c.font = `800 18px -apple-system, sans-serif`;
       c.fillText('Tippen, wenn die Taste unten ankommt', W / 2, H * 0.58);
-      c.fillText('Lange Tasten gedrückt halten ✋', W / 2, H * 0.58 + 26);
+      c.fillText('Lange Tasten: antippen reicht, halten gibt Bonus ✋', W / 2, H * 0.58 + 26);
     }
     // Bewertung + Combo
     c.textAlign = 'center'; c.textBaseline = 'middle';
@@ -525,12 +526,12 @@ export function initTiles(x) {
       if (k < 1) {
         c.globalAlpha = 1 - k * k;
         c.fillStyle = { perfect: '#ffc53d', great: '#22d3ee', bad: '#f87171', combo: '#fff' }[f.cls] || '#fff';
-        c.font = `900 ${Math.round(Math.min(44, W * 0.11) * (1.15 - k * 0.15))}px ui-rounded, -apple-system, sans-serif`;
-        c.fillText(f.text, W / 2, H * 0.3);
+        c.font = `900 ${Math.round(Math.min(22, W * 0.058) * (1.1 - k * 0.1))}px ui-rounded, -apple-system, sans-serif`;
+        c.fillText(f.text, W / 2, 22);
         c.globalAlpha = 1;
       }
     }
-    if (play.combo >= 5) { c.fillStyle = 'rgba(255,255,255,.85)'; c.font = '900 20px ui-rounded, -apple-system, sans-serif'; c.fillText(`${play.combo}× Combo`, W / 2, H * 0.36 + 18); }
+    if (play.combo >= 5) { c.fillStyle = 'rgba(255,255,255,.85)'; c.font = '800 13px ui-rounded, -apple-system, sans-serif'; c.fillText(`${play.combo}× Combo`, W / 2, 44); }
     const bar = document.getElementById('tprog');
     if (bar) bar.style.width = Math.max(0, Math.min(100, t / g.t.chart.dur * 100)) + '%';
     const me = document.getElementById('tme');
@@ -544,7 +545,8 @@ export function initTiles(x) {
     if (holding) bot = Math.min(bot, H); // gehaltene Taste bleibt am unteren Rand
     if (bot - top < 12) top = bot - 12;
     const gr = c.createLinearGradient(0, top, 0, bot);
-    if (n.hit === 'miss' || n.hit === 'rel') { gr.addColorStop(0, '#450a0a'); gr.addColorStop(1, '#b91c1c'); }
+    if (n.hit === 'rel') c.globalAlpha = 0.3;
+    if (n.hit === 'miss') { gr.addColorStop(0, '#450a0a'); gr.addColorStop(1, '#b91c1c'); }
     else { gr.addColorStop(0, '#0e7490'); gr.addColorStop(1, '#6d28d9'); }
     c.fillStyle = gr;
     rr(c, x0, top, w, bot - top, 12); c.fill();
@@ -552,7 +554,7 @@ export function initTiles(x) {
     c.fillStyle = 'rgba(255,255,255,.35)';
     c.fillRect(x0 + w / 2 - 2, top + 10, 4, Math.max(0, bot - top - th * 0.6 - 10));
     // Kopf
-    c.fillStyle = n.hit === 'miss' || n.hit === 'rel' ? '#ef4444' : '#22d3ee';
+    c.fillStyle = n.hit === 'miss' ? '#ef4444' : '#22d3ee';
     rr(c, x0, Math.max(top, bot - th * 0.6), w, Math.min(th * 0.6, bot - top), 12); c.fill();
     if (holding) {
       const k = n.hit === 'held' ? 1 : Math.max(0, Math.min(1, (t - n.at) / Math.max(0.05, n.t + n.h - n.at)));
@@ -561,6 +563,7 @@ export function initTiles(x) {
       rr(c, x0, bot - fh, w, fh, 12); c.fill();
       if (n.hit === 'hold') { c.fillStyle = 'rgba(255,255,255,.9)'; c.fillRect(x0, bot - fh - 3, w, 3); }
     }
+    c.globalAlpha = 1;
   }
   function rr(c, x0, y0, w, h, r) { c.beginPath(); c.moveTo(x0 + r, y0); c.arcTo(x0 + w, y0, x0 + w, y0 + h, r); c.arcTo(x0 + w, y0 + h, x0, y0 + h, r); c.arcTo(x0, y0 + h, x0, y0, r); c.arcTo(x0, y0, x0 + w, y0, r); c.closePath(); }
   function hud(g) {
