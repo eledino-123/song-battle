@@ -51,3 +51,4 @@
 ## Uhr & Wiederherstellen
 - Gast-Uhr: `clockSample(g.ts)` nimmt das Minimum von (jetzt − ts) der letzten 2 Minuten (alte/gespeicherte Nachrichten sind nur „zu spät“), `S.clock` = 0 unter 800 ms.
 - Start: automatisch ins Spiel nur nach Neuladen (`performance` navigation type `reload` oder Flag `KEY.reload`, gesetzt vor `location.reload()`). Nach komplettem Schließen: Startseite mit Karte „Fortsetzen“ (`S.resume`, max. 30 Min., nicht nach `final`).
+- Deutschrap-Namensvettern: `rapOk` (quiz.js) lehnt Nicht-Rap-Genres ab (iTunes) und verlangt bei `DOUBLE`-Namen (Luciano, Capo, …) ohne Genre (Deezer) „Explicit“ oder ein Feature. Hitliste und Reserve prüfen den Artist mit `exactArtist`.

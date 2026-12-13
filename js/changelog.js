@@ -6,6 +6,14 @@
 
 export const CHANGELOG = [
   {
+    version: 31,
+    date: '2026-12-13',
+    title: 'Deutschrap: richtiger Luciano',
+    items: [
+      ['🎯', 'Keine Namensvettern mehr', 'Statt des Rappers Luciano kam manchmal ein Reggae-Sänger mit demselben Namen. Jetzt prüft die App bei Namen wie Luciano, Capo oder Amo, dass es wirklich der Deutschrapper ist.'],
+    ],
+  },
+  {
     version: 30,
     date: '2026-12-13',
     title: 'Deutschrap: nur noch die besten Songs',
