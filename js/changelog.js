@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    version: 28,
+    date: '2026-12-13',
+    title: 'Errate den Song: Deutschrap-Modus 🇩🇪',
+    items: [
+      ['🇩🇪', 'Nur Deutschrap', 'Neu in der Lobby unter „Wer sucht die Songs aus?“: 🇩🇪 Deutschrap. Die App spielt Hits von AK Ausserkontrolle, Amo, Aymen, Haftbefehl, Xatar, Capo, Kurdo, Capital Bra, Samra, Bonez MC, Luciano, Azet, Zuna, Nimo, Bushido, Kollegah und fast 100 weiteren Deutschrap-Stars.'],
+      ['🎯', 'Auch allein', 'Der Deutschrap-Modus geht mit Freunden und im Solo-Modus.'],
+    ],
+  },
+  {
     version: 27,
     date: '2026-12-13',
     title: 'Tasten-Duell: lange Tasten einfacher',

@@ -45,3 +45,4 @@
 - `g.solo` (gesetzt beim Start, wenn nur 1 Spieler; Startseite: Knopf `data-act="solo"` erstellt den Raum mit `g.solo=true`). `soloOk(g)` in app.js: Tasten-Duell immer, Quiz nur mit `qSource` ≠ `players`.
 - Solo zählt nicht für die Saison (`seasonTrack` bricht ab), keine Reaktionsleiste, kein Sieg (`r.win=false`).
 - Tasten-Duell: Rekorde in localStorage `sb-tbest` (Schlüssel Lied|Schwierigkeit|Länge|Modus), `g.t.rec = {prev,isNew}`, HUD zeigt den Rekord, Ergebnis mit Sternen (65/85/97 %).
+- Quiz `qSource` `drap` = Deutschrap: `DRAP` in quiz.js (Artist-Liste), pro Artist ein Zufalls-Hit; Artist muss genau passen (`exactArtist`, z. B. Capo ≠ Capo Plaza).
