@@ -91,6 +91,8 @@ const JOKERS = [
 ];
 
 /* ================= Host-Logik ================= */
+// allein spielbar: Tasten-Duell immer, Errate den Song nur mit Songs von der App
+const soloOk = g => g.kind === 'tiles' || (g.kind === 'quiz' && (g.settings.qSource || 'players') !== 'players');
 function newGame(code) {
   return {
     code, phase: 'lobby', hostId: cfg.id, kind: GAMES.includes(cfg.game) ? cfg.game : 'song',
@@ -229,6 +231,7 @@ function forfeit() {
   const g = S.game;
   if (!g) return;
   const me = g.players.find(p => p.id === cfg.id);
+  if (S.role === 'host' && g.solo) { leave(true); return; }
   if (S.role === 'host') {
     // Host gibt auf → Spiel endet, die anderen sehen noch den Endstand
     if (me) Object.assign(me, { left: true, forfeit: true, online: false });
@@ -746,6 +749,7 @@ function vHome() {
       <button class="btn primary" data-act="join" data-code="${code}">Beitreten</button>
     </div>` : ''}
     <button class="btn primary big" data-act="create">${au ? '🔨 Bieterduell erstellen' : qz ? '🎧 Raten-Spiel erstellen' : tl ? '🎹 Tasten-Duell erstellen' : '🎤 Spiel erstellen'}</button>
+    ${qz || tl ? `<button class="btn big solo-btn" data-act="solo">🎯 Allein spielen</button>` : ''}
     <div class="card joinbox">
       <label class="lbl" for="code">Mit Code beitreten</label>
       <div class="joinrow">
@@ -756,7 +760,7 @@ function vHome() {
     ${tl ? `<details class="card how">
       <summary>So geht's</summary>
       <ol>
-        <li>Einer erstellt das Spiel und schickt den Code oder Einladungslink.</li>
+        <li>Einer erstellt das Spiel und schickt den Code oder Einladungslink. Oder du tippst auf <b>🎯 Allein spielen</b> und jagst deine Rekorde.</li>
         <li>Einer sucht ein Lied aus Apple Music, z. B. <i>„Flashing Lights“</i>. Der andere spielt mit oder schlägt ein anderes vor.</li>
         <li>Die App erkennt das Tempo (BPM) des Liedes und setzt die Tasten genau auf die Schläge. Alle bekommen dieselben Tasten.</li>
         <li>Tasten fallen in 4 Spuren und werden mit der Zeit schneller. Tipp jede Taste an: 100 Punkte plus Combo. Tippst du, wenn sie unten ankommt (im Takt), gibt es PERFEKT +50.</li>
@@ -901,7 +905,8 @@ function vLobby() {
   const link = inviteLink();
   return `
   <section class="screen lobby">
-    <div class="top"><button class="back" data-act="leave">‹ Verlassen</button><h2>${g.kind === 'auction' ? '🔨 Lobby' : g.kind === 'quiz' ? '🎧 Lobby' : g.kind === 'tiles' ? '🎹 Lobby' : 'Lobby'}</h2><span></span></div>
+    <div class="top"><button class="back" data-act="leave">‹ Verlassen</button><h2>${g.solo && g.players.length === 1 ? '🎯 Allein spielen' : g.kind === 'auction' ? '🔨 Lobby' : g.kind === 'quiz' ? '🎧 Lobby' : g.kind === 'tiles' ? '🎹 Lobby' : 'Lobby'}</h2><span></span></div>
+    ${g.solo && g.players.length === 1 ? `<div class="card center solo-card"><p>🎯 <b>Solo-Modus</b>: du spielst allein${g.kind === 'tiles' ? ' und jagst deinen Rekord pro Lied' : ''}.</p><button class="btn" data-act="unsolo">👥 Doch mit Freunden spielen</button></div>` : `
     <div class="card center">
       <p class="lbl">Raum-Code</p>
       <div class="code" data-act="copycode">${g.code.split('').map(c => `<b>${c}</b>`).join('')}</div>
@@ -914,15 +919,17 @@ function vLobby() {
     <div class="card">
       <p class="lbl">Spieler (${g.players.length})</p>
       ${playersList(g, false)}
-    </div>
+    </div>`}
     ${isHost() && g.kind === 'tiles' ? `
     <div class="card">${TL.lobbySettings(g)}</div>
-    <button class="btn primary big" data-act="start" ${g.players.length < 2 ? 'disabled' : ''}>${g.players.length < 2 ? 'Warte auf Mitspieler…' : '🎹 Duell starten'}</button>
+    <button class="btn primary big" data-act="start">${g.players.length < 2 ? '🎯 Allein spielen' : '🎹 Duell starten'}</button>
+    ${g.players.length < 2 && !g.solo ? '<p class="hint center">Allein spielen oder warten, bis jemand beitritt.</p>' : ''}
     ` : g.kind === 'tiles' ? `
     <div class="card center wait"><div class="dots"><i></i><i></i><i></i></div><p>Warte, bis der Host startet…</p><p class="hint">${TL.lobbyHint(g)}</p></div>
     ` : isHost() && g.kind === 'quiz' ? `
     <div class="card">${QZ.lobbySettings(g)}</div>
-    <button class="btn primary big" data-act="start" ${g.players.length < 2 ? 'disabled' : ''}>${g.players.length < 2 ? 'Warte auf Mitspieler…' : '🎧 Raten starten'}</button>
+    <button class="btn primary big" data-act="start" ${g.players.length < 2 && !soloOk(g) ? 'disabled' : ''}>${g.players.length >= 2 ? '🎧 Raten starten' : soloOk(g) ? '🎯 Allein raten' : 'Warte auf Mitspieler…'}</button>
+    ${g.players.length < 2 && !soloOk(g) ? '<p class="hint center">Allein geht es mit 🏆 Klassiker oder 🎲 Zufalls-Hits.</p>' : ''}
     ` : g.kind === 'quiz' ? `
     <div class="card center wait"><div class="dots"><i></i><i></i><i></i></div><p>Warte, bis der Host startet…</p><p class="hint">${QZ.lobbyHint(g)}</p></div>
     ` : isHost() && g.kind === 'auction' ? `
@@ -1288,7 +1295,7 @@ function badgeToasts(list) {
 }
 // Wird bei jedem Zeichnen aufgerufen; zählt jedes Ereignis nur einmal
 function seasonTrack(g) {
-  if (!g?.gid) return;
+  if (!g?.gid || g.solo) return; // Solo zählt nicht für die Saison
   const mine = g.players.find(p => p.id === cfg.id);
   if (!mine) return;
   const u = myAcc()?.u || '';
@@ -1490,7 +1497,7 @@ function render() {
     else if (!['reveal', 'pick', 'listen', 'judging', 'vote'].includes(g.phase)) player.stop();
     }
   }
-  if (S.game && ['listen', 'vote', 'reveal', 'qguess', 'qreveal', 'bid', 'sold', 'tresult', 'final'].includes(S.game.phase)) html = html.replace(/<\/section>\s*$/, `${reactBar()}</section>`);
+  if (S.game && !S.game.solo && ['listen', 'vote', 'reveal', 'qguess', 'qreveal', 'bid', 'sold', 'tresult', 'final'].includes(S.game.phase)) html = html.replace(/<\/section>\s*$/, `${reactBar()}</section>`);
   if (S.game && !['lobby', 'final', 'tplay'].includes(S.game.phase)) html = html.replace(/<\/section>\s*$/, `<button class="quit" data-act="forfeit">🏳️ Runde verlassen</button></section>`);
   const scroll = key === lastKey ? window.scrollY : 0;
   app.innerHTML = html;
@@ -1686,6 +1693,15 @@ app.addEventListener('click', e => {
   buzz(8);
   ({
     create: createGame,
+    solo: async () => {
+      await createGame();
+      const g = S.game;
+      if (!g || S.role !== 'host' || g.phase !== 'lobby') return;
+      g.solo = true;
+      if (g.kind === 'quiz' && (g.settings.qSource || 'players') === 'players') g.settings.qSource = 'classics';
+      sync(); render();
+    },
+    unsolo: () => { if (S.game?.phase === 'lobby') { S.game.solo = false; sync(); render(); } },
     join: () => join(a.dataset.code),
     joincode: () => join($('#code').value),
     account: () => { S.menu = false; if (S.game && S.game.phase !== 'final') return; if (S.game) leave(); S.accTab = Object.keys(ACC.accounts()).length ? 'login' : 'register'; S.screen = 'account'; render(); },
@@ -1730,7 +1746,7 @@ app.addEventListener('click', e => {
       const g = S.game;
       if (!g || g.phase === 'lobby' || g.phase === 'final') return;
       const rest = g.players.filter(p => p.id !== cfg.id && !p.left);
-      const msg = S.role === 'host' ? 'Runde verlassen? Das Spiel endet für alle und die anderen gewinnen.'
+      const msg = g.solo ? 'Solo-Spiel beenden?' : S.role === 'host' ? 'Runde verlassen? Das Spiel endet für alle und die anderen gewinnen.'
         : rest.length === 1 ? `Runde verlassen? ${rest[0].name} gewinnt dann automatisch.` : 'Runde verlassen? Die anderen spielen ohne dich weiter.';
       if (confirm(msg)) forfeit();
     },
@@ -1742,7 +1758,8 @@ app.addEventListener('click', e => {
     copyapp: () => copy(appLink(), 'Link kopiert – jetzt einfach teilen'),
     copycode: () => copy(S.game.code, 'Code kopiert'),
     start: () => {
-      if (S.game.players.length < 2) return;
+      if (S.game.players.length < 2 && !soloOk(S.game)) return;
+      S.game.solo = S.game.players.length < 2;
       S.game.gid = S.game.code + Date.now().toString(36);
       S.game.players.forEach(p => { p.jk = []; p.hits = 0; });
       if (S.game.kind === 'auction') AU.start();

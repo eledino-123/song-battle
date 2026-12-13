@@ -40,3 +40,8 @@
 - Abschnitte: `g.t.chart.segs` ([{song,start,dur}]), `settings.tLen` (1–5 × 30 s) und `settings.tMode` (`medley` = weitere Lieder vom selben Artist, `loop` = gleiches Lied, jedes Mal dichter). Volle Lieder gibt es nicht: Apple und Deezer liefern nur 30-s-Hörproben, YouTube ist ungeeignet (keine Audio-Analyse, Werbung bricht den Takt, Suche braucht API-Key).
 - Getippt wird direkt auf die Taste (Treffer über Spur + y-Position), ohne Linie; die unterste passende Taste zählt. PERFEKT (+50), wenn sie gerade unten ankommt (±0,13 s). Lange Tasten: pointerdown startet, pointerup/cancel beendet (pro pointerId), Punkte fürs Halten + Bonus. Tempo: `travelAt(diff, t)` wird im Lauf bis 30 % schneller. `deck.pos()` zieht die Audio-Ausgabelatenz ab. Verpasst = unten aus dem Bild.
 - Gespielt wird lokal auf einem Canvas, ab `g.t.startsAt`. Die Clients schicken `{t:"tscore",…}` etwa alle 0,7 s und am Ende `fin:true`. Rangfolge: Liedsiege, dann Punkte.
+
+## Solo-Modus
+- `g.solo` (gesetzt beim Start, wenn nur 1 Spieler; Startseite: Knopf `data-act="solo"` erstellt den Raum mit `g.solo=true`). `soloOk(g)` in app.js: Tasten-Duell immer, Quiz nur mit `qSource` ≠ `players`.
+- Solo zählt nicht für die Saison (`seasonTrack` bricht ab), keine Reaktionsleiste, kein Sieg (`r.win=false`).
+- Tasten-Duell: Rekorde in localStorage `sb-tbest` (Schlüssel Lied|Schwierigkeit|Länge|Modus), `g.t.rec = {prev,isNew}`, HUD zeigt den Rekord, Ergebnis mit Sternen (65/85/97 %).

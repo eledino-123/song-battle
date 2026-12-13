@@ -669,3 +669,13 @@ body.tiles-on .connbar.on { z-index: 80; }
 .tv strong { font: 900 34px var(--display); font-variant-numeric: tabular-nums; }
 .tv p { margin: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 8px; font-size: 12px; color: var(--muted); }
 .tresult.enter .tv { animation: enter .6s cubic-bezier(.34,1.4,.64,1) both; animation-delay: calc(var(--i) * .12s); }
+
+/* Solo-Modus */
+.solo-btn { margin-top: -4px; background: var(--card); border: 1px solid var(--line); }
+.solo-card p { margin: 0 0 10px; }
+.solo-score .count { display: block; font: 900 52px var(--display); color: var(--gold); line-height: 1; margin: 4px 0 6px; font-variant-numeric: tabular-nums; }
+.solo-score .stars { display: flex; justify-content: center; gap: 6px; font-size: 40px; line-height: 1; }
+.solo-score .stars i { font-style: normal; color: rgba(255,255,255,.14); }
+.solo-score .stars i.on { color: var(--gold); text-shadow: 0 0 18px rgba(255,197,61,.6); animation: starpop .5s cubic-bezier(.3,1.6,.5,1) both; animation-delay: calc(var(--i) * .18s + .2s); }
+@keyframes starpop { from { transform: scale(0) rotate(-40deg); opacity: 0; } to { transform: none; opacity: 1; } }
+.solo-score .tstats { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 12px; margin: 8px 0 4px; font-weight: 700; }

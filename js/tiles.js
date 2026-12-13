@@ -166,6 +166,12 @@ export function makeChart(an, diff, seed, dur = 30, from = 1.6) {
   return notes;
 }
 
+// Solo-Rekorde pro Lied + Schwierigkeit + Länge (nur auf diesem Gerät)
+const BEST_KEY = 'sb-tbest';
+const bestKey = (g, song) => `${song.id || song.title}|${g.settings.tDiff || 'normal'}|${g.settings.tLen || 3}|${(g.settings.tLen || 3) > 1 ? g.settings.tMode || 'medley' : ''}`;
+function readBest() { try { return JSON.parse(localStorage.getItem(BEST_KEY) || '{}'); } catch { return {}; } }
+const stars = acc => acc >= 97 ? 3 : acc >= 85 ? 2 : acc >= 65 ? 1 : 0;
+
 const norm = t => String(t || '').toLowerCase().replace(/\s*[([].*?[)\]]/g, '').replace(/\s+-\s+.*$/, '').replace(/[^\p{L}\p{N}]+/gu, '');
 const sameArtistLoose = (a, b) => { const x = norm(a), y = norm(b); return x === y || (y.length >= 3 && x.includes(y)); };
 
@@ -291,7 +297,13 @@ export function initTiles(x) {
     const rows = g.players.filter(p => !p.left || t.live[p.id]).map(p => ({ id: p.id, ...(t.live[p.id] || { s: 0, acc: 0, max: 0, hits: 0, miss: 0 }) }))
       .sort((a, b) => b.s - a.s || b.acc - a.acc);
     const top = rows[0];
-    rows.forEach(r => { r.win = !!top && r.s === top.s && r.acc === top.acc && top.s > 0; });
+    rows.forEach(r => { r.win = !g.solo && !!top && r.s === top.s && r.acc === top.acc && top.s > 0; });
+    if (g.solo && top) {
+      // persönlicher Rekord
+      const all = readBest(), k = bestKey(g, t.prop.song), prev = all[k] || null;
+      t.rec = { prev: prev?.s || 0, isNew: top.s > (prev?.s || 0) && top.s > 0 };
+      if (t.rec.isNew) { all[k] = { s: top.s, acc: top.acc, at: Date.now() }; try { localStorage.setItem(BEST_KEY, JSON.stringify(all)); } catch {} }
+    }
     for (const r of rows) { const p = g.players.find(q => q.id === r.id); if (p) { p.score += r.s; p.last = r.s; if (r.win) p.wins = (p.wins || 0) + 1; } }
     t.rows = rows;
     g.th = [...(g.th || []), { song: { title: t.prop.song.title, artist: t.prop.song.artist, art: t.prop.song.art, url: t.prop.song.url }, rows: rows.map(r => ({ id: r.id, s: r.s, win: r.win })) }];
@@ -554,6 +566,7 @@ export function initTiles(x) {
   function hud(g) {
     const el = document.getElementById('topp');
     if (!el || !g.t) return;
+    if (g.solo) { const b = readBest()[bestKey(g, g.t.prop.song)]; el.innerHTML = `<span>🏅 Rekord <b>${b ? fmt(b.s) : '–'}</b></span>`; return; }
     el.innerHTML = g.players.filter(p => p.id !== cfg.id && !p.left).map(p => { const l = g.t.live[p.id]; return `<span>${esc(p.avatar)} ${esc(p.name)} <b>${fmt(l?.s || 0)}</b>${l?.fin ? ' ✓' : ''}</span>`; }).join('');
   }
   function mount() {
@@ -599,7 +612,7 @@ export function initTiles(x) {
     const waiting = active(g).filter(p => !t.ok.includes(p.id));
     return `<section class="screen pick tpick">
       <div class="themehead small"><div class="th-top"><span class="rbadge">Lied ${g.round}</span><span class="jbadge">${(DIFF[g.settings.tDiff] || DIFF.normal).label}</span></div>
-        <div class="th-title"><span>🎹</span>Welches Lied spielt ihr?</div></div>
+        <div class="th-title"><span>🎹</span>${g.solo ? 'Welches Lied spielst du?' : 'Welches Lied spielt ihr?'}</div></div>
       ${prop ? `<div class="card tprop ${mineOk ? 'ok' : ''}">
         <p class="lbl">${prop.by === cfg.id ? 'Dein Vorschlag' : `${pname(g, prop.by)} schlägt vor`}</p>
         <div class="song big">${cover(prop.song, 'lg')}<div class="meta"><b>${esc(prop.song.title)}</b><span>${esc(prop.song.artist)}</span></div>${x.playBtn(prop.song)}</div>
@@ -623,8 +636,29 @@ export function initTiles(x) {
       <canvas id="tcv" class="tcv"></canvas>
     </section>`;
   }
+  function vSoloResult() {
+    const g = S.game, t = g.t, s = t.prop.song, r = t.rows[0] || { s: 0, acc: 0, max: 0, hits: 0, miss: 0 };
+    const st = stars(r.acc), rec = t.rec || { prev: 0, isNew: false };
+    return `<section class="screen reveal tresult tsolo">
+      <div class="themehead small"><div class="th-top"><span class="rbadge">Lied ${g.round}</span><span class="jbadge">🎯 Solo · ${(DIFF[g.settings.tDiff] || DIFF.normal).label}</span></div>
+        <div class="th-title"><span>${rec.isNew ? '🎉' : '🎹'}</span>${rec.isNew ? (rec.prev ? 'Neuer Rekord!' : 'Erster Rekord!') : 'Geschafft!'}</div></div>
+      <div class="card"><div class="song big">${cover(s, 'lg')}<div class="meta"><b>${esc(s.title)}</b><span>${esc(s.artist)}</span></div></div>
+        ${t.chart?.medley && new Set(t.chart.segs.map(sg => sg.song.preview)).size > 1 ? `<p class="hint tmed">🎶 Medley: ${t.chart.segs.map(sg => esc(sg.song.title)).join(' → ')}</p>` : ''}</div>
+      <div class="card center solo-score">
+        <div class="stars">${[0, 1, 2].map(i => `<i class="${i < st ? 'on' : ''}" style="--i:${i}">★</i>`).join('')}</div>
+        <strong class="count">${r.s}</strong>
+        <p class="hint">${rec.isNew ? (rec.prev ? `Alter Rekord: ${fmt(rec.prev)} · +${fmt(r.s - rec.prev)}` : 'Dein erster Rekord für dieses Lied') : `Rekord: ${fmt(rec.prev)} · noch ${fmt(Math.max(0, rec.prev - r.s))} bis dahin`}</p>
+        <p class="tstats"><span>🎯 ${r.acc}%</span><span>🔥 ${r.max}× Combo</span><span>✅ ${r.hits}</span><span>❌ ${r.miss}</span></p>
+        <p class="hint tiny">★ ab 65 % · ★★ ab 85 % · ★★★ ab 97 % Treffer</p>
+      </div>
+      <a class="btn amusic" href="${esc(appleLink(s))}" target="_blank" rel="noopener">🍎 Zu Apple Music ↗</a>
+      <div class="row2"><button class="btn primary" data-act="tnext" data-same="1">🔁 Nochmal</button><button class="btn primary" data-act="tnext">🎵 Neues Lied</button></div>
+      <button class="btn" data-act="tend">🏁 Beenden</button>
+    </section>`;
+  }
   function vResult() {
     const g = S.game, t = g.t, s = t.prop.song;
+    if (g.solo) return vSoloResult();
     const win = t.rows.filter(r => r.win);
     const iWon = win.some(r => r.id === cfg.id);
     return `<section class="screen reveal tresult">
@@ -647,12 +681,12 @@ export function initTiles(x) {
     const list = [...g.players].sort((a, b) => (a.left ? 1 : 0) - (b.left ? 1 : 0) || (b.wins || 0) - (a.wins || 0) || b.score - a.score);
     const pod = [list[1], list[0], list[2]];
     return `<section class="screen final tfinal2">
-      <h2 class="h-center">🏆 Endergebnis</h2><p class="hint center">🎹 Tasten-Duell</p>
+      <h2 class="h-center">${g.solo ? '🎯 Deine Runde' : '🏆 Endergebnis'}</h2><p class="hint center">🎹 Tasten-Duell${g.solo ? ' · Solo' : ''}</p>
       ${g.forfeit ? `<div class="card center forfeit">🏳️ <b>${esc(g.forfeit.by)}</b> hat aufgegeben${list[0] && !list[0].left ? ` – <b>${esc(list[0].name)}</b> gewinnt automatisch!` : '.'}</div>` : ''}
-      <div class="podium">${pod.map((p, i) => p ? `<div class="pd p${[2, 1, 3][i]}">${avatarEl(p, 'big')}<b>${esc(p.name)}</b><span>${p.wins || 0} 🏆</span><div class="block">${[2, 1, 3][i]}</div></div>` : '<div class="pd"></div>').join('')}</div>
+      ${g.solo ? '' : `<div class="podium">${pod.map((p, i) => p ? `<div class="pd p${[2, 1, 3][i]}">${avatarEl(p, 'big')}<b>${esc(p.name)}</b><span>${p.wins || 0} 🏆</span><div class="block">${[2, 1, 3][i]}</div></div>` : '<div class="pd"></div>').join('')}</div>
       <div class="card">${x.scoreTable(g)}</div>
-      ${rivalCard(g)}
-      <div class="card"><p class="lbl">Alle Lieder</p><ul class="hist">${(g.th || []).map(h => `<li><i class="hcov">${cover(h.song)}</i><div><b>${esc(h.song.title)}</b><small class="hsong">${esc(h.song.artist)}</small><small>${h.rows.map(r => `${pname(g, r.id)} ${fmt(r.s)}${r.win ? ' 🏆' : ''}`).join(' · ')}</small></div><a class="am-mini" href="${esc(appleLink(h.song))}" target="_blank" rel="noopener" aria-label="In Apple Music öffnen">🍎</a></li>`).join('')}</ul></div>
+      ${rivalCard(g)}`}
+      <div class="card"><p class="lbl">Alle Lieder</p><ul class="hist">${(g.th || []).map(h => `<li><i class="hcov">${cover(h.song)}</i><div><b>${esc(h.song.title)}</b><small class="hsong">${esc(h.song.artist)}</small><small>${g.solo ? `${fmt(h.rows[0]?.s || 0)} Punkte` : h.rows.map(r => `${pname(g, r.id)} ${fmt(r.s)}${r.win ? ' 🏆' : ''}`).join(' · ')}</small></div><a class="am-mini" href="${esc(appleLink(h.song))}" target="_blank" rel="noopener" aria-label="In Apple Music öffnen">🍎</a></li>`).join('')}</ul></div>
       ${isHost() ? `<button class="btn primary big" data-act="restart">🔁 Nochmal spielen</button>` : `<p class="hint center">Der Host kann eine neue Partie starten.</p>`}
       <button class="btn" data-act="leave">Beenden</button>
     </section>`;
@@ -681,7 +715,7 @@ export function initTiles(x) {
       <p class="hint">${mode === 'medley' ? 'Medley: Nach eurem Lied kommen weitere Hits vom selben Artist, alle 30 Sekunden ein neues Lied.' : 'Euer Lied läuft mehrmals hintereinander, jeder Durchgang mit mehr Tasten.'} Apple gibt pro Lied nur 30 Sekunden frei, so wird das Duell trotzdem länger.</p>` : ''}
       <p class="lbl">Schwierigkeit</p>
       <div class="seg" data-set="tDiff">${Object.entries(DIFF).map(([k, d]) => `<button data-v="${k}" class="${(s.tDiff || 'normal') === k ? 'on' : ''}">${d.label}</button>`).join('')}</div>
-      <p class="hint">Ihr wählt zusammen ein Lied aus Apple Music. Einer schlägt vor, der andere spielt mit oder schlägt ein anderes vor. Dann spielt ihr gleichzeitig dieselben Tasten: wer mehr Punkte holt, gewinnt das Lied.</p>`;
+      <p class="hint">${g.solo && g.players.length === 1 ? 'Such dir ein Lied aus Apple Music und spiel es so oft du willst. Für jedes Lied (und jede Schwierigkeit/Länge) wird dein Rekord gespeichert.' : `Ihr wählt zusammen ein Lied aus Apple Music. Einer schlägt vor, der andere spielt mit oder schlägt ein anderes vor. Dann spielt ihr gleichzeitig dieselben Tasten: wer mehr Punkte holt, gewinnt das Lied.`}</p>`;
   }
   const lobbyHint = g => `🎹 Tasten-Duell · ${(DIFF[g.settings.tDiff] || DIFF.normal).label} · ${({ 1: '30 s', 2: '1 Min.', 3: '1,5 Min.', 5: '2,5 Min.' })[g.settings.tLen || 3] || ''}${(g.settings.tLen || 3) > 1 ? ((g.settings.tMode || 'medley') === 'medley' ? ' Medley' : ' (Wiederholung)') : ''} · Lied selbst wählen`;
 

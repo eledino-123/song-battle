@@ -6,6 +6,16 @@
 
 export const CHANGELOG = [
   {
+    version: 25,
+    date: '2026-12-13',
+    title: 'Neu: Allein spielen 🎯',
+    items: [
+      ['🎯', 'Solo-Modus', 'Beim Tasten-Duell und bei Errate den Song gibt es jetzt den Knopf „Allein spielen“. Du brauchst keine Mitspieler. Auch in der Lobby kannst du einfach allein starten.'],
+      ['🏅', 'Rekorde jagen', 'Im Tasten-Duell wird dein Rekord für jedes Lied gespeichert (je Schwierigkeit und Länge). Während du spielst, siehst du oben deinen Rekord, am Ende bekommst du bis zu 3 Sterne.'],
+      ['🏆', 'Errate den Song allein', 'Allein rätst du mit Klassikern oder Zufalls-Hits. Solo-Spiele zählen nicht für die Saison-Rangliste.'],
+    ],
+  },
+  {
     version: 24,
     date: '2026-12-13',
     title: 'Tasten-Duell: schwerer, im Takt & lange Tasten',
