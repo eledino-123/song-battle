@@ -6,6 +6,16 @@
 
 export const CHANGELOG = [
   {
+    version: 29,
+    date: '2026-12-13',
+    title: 'Fixes: Timer, Deutschrap & Neustart',
+    items: [
+      ['⏱️', 'Kein 55-Sekunden-Timer mehr', 'Manchmal hat ein Handy die Uhrzeit des Hosts falsch geschätzt und vor dem Lied fast eine Minute gezählt. Jetzt misst die App den Unterschied laufend neu, und der Countdown ist überall 3 Sekunden.'],
+      ['🇩🇪', 'Deutschrap nur Rapper', 'Im Deutschrap-Modus kommen keine Rapperinnen mehr (z. B. Ayliva, Shirin David, Loredana), auch nicht als Feature.'],
+      ['🏠', 'Startet auf der Startseite', 'Wenn du die App ganz schließt (wegwischen), beginnt sie beim nächsten Öffnen auf der Startseite. Wer zurück ins letzte Spiel will, tippt dort auf „Fortsetzen“.'],
+    ],
+  },
+  {
     version: 28,
     date: '2026-12-13',
     title: 'Errate den Song: Deutschrap-Modus 🇩🇪',

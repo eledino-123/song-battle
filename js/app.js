@@ -579,6 +579,7 @@ async function startHosting(saved) {
 
 async function createGame() {
   if (!ensureName()) return;
+  S.resume = null;
   setBusy('Raum wird erstellt…');
   try { await startHosting(null); }
   catch (e) {
@@ -594,6 +595,7 @@ async function join(codeRaw, saved) {
   if (!saved && !ensureName()) return;
   const code = cleanCode(codeRaw);
   if (code.length !== 5) { toast('Der Code hat 5 Zeichen.'); return; }
+  clockS.length = 0; S.clock = 0; S.resume = null;
   S.joinCode = code;
   setBusy('Suche Raum ' + code + '…');
   try {
@@ -620,6 +622,16 @@ function hello(force) {
   S.net.send({ t: 'hello', name: cfg.name, avatar: cfg.avatar, acc: myAcc()?.u || '' });
 }
 
+// Uhrzeit-Unterschied zum Host: kleinster gemessener Abstand der letzten 2 Minuten.
+// (Verspätete oder gespeicherte alte Nachrichten sind immer „zu spät“, darum zählt das Minimum.)
+const clockS = [];
+function clockSample(ts) {
+  const now = Date.now();
+  clockS.push([now, now - ts]);
+  while (clockS.length > 1 && (now - clockS[0][0] > 120000 || clockS.length > 80)) clockS.shift();
+  const m = Math.min(...clockS.map(x => x[1]));
+  S.clock = Math.abs(m) > 800 ? m : 0;
+}
 function guestState(g) {
   if (S.role !== 'guest') return;
   if (g.closed) { leave(); toast('Der Host hat das Spiel beendet.'); return; }
@@ -627,7 +639,7 @@ function guestState(g) {
   if (prev && g.ts && prev.ts && g.ts < prev.ts) return; // veraltete Nachricht
   S.game = g;
   // Uhrzeit-Unterschied grob schätzen (nur große Abweichungen zählen)
-  if (g.ts) { const d = Date.now() - g.ts; if (Math.abs(d) > 3000) S.clock = d; }
+  if (g.ts) clockSample(g.ts);
   if (g.phase === 'pick' && prev && (prev.phase !== 'pick' || prev.round !== g.round)) {
     S.myPick = null; S.results = []; S.query = '';
   }
@@ -743,6 +755,11 @@ function vHome() {
       ${myAcc() ? `<button class="accrow" data-act="account">👤 Angemeldet als <b>@${esc(myAcc().u)}</b> <i>›</i></button>` : `<button class="accrow" data-act="account">👤 Konto erstellen oder anmelden <i>›</i></button>`}
       <div class="avgrid" id="avgrid" hidden>${AVATARS.map(a => `<button data-av="${a}" class="${a === cfg.avatar ? 'on' : ''}">${a}</button>`).join('')}</div>
     </div>
+    ${S.resume && !code ? `
+    <div class="card resume-card">
+      <p>🔁 Du warst noch in einem Spiel${S.resume.saved.game?.code || S.resume.saved.code ? ` (Raum <b>${esc(S.resume.saved.game?.code || S.resume.saved.code)}</b>)` : ''}.</p>
+      <div class="row2"><button class="btn primary" data-act="resume">Fortsetzen</button><button class="btn" data-act="noresume">✕ Nein danke</button></div>
+    </div>` : ''}
     ${code ? `
     <div class="card invite">
       <p>Du wurdest eingeladen in Raum</p>
@@ -1694,6 +1711,8 @@ app.addEventListener('click', e => {
   buzz(8);
   ({
     create: createGame,
+    resume: () => { const r = S.resume; S.resume = null; render(); if (r) resumeSaved(r.saved, r.fromLocal); },
+    noresume: () => { S.resume = null; try { localStorage.removeItem(LKEY); sessionStorage.removeItem(SKEY); } catch {} render(); },
     solo: async () => {
       await createGame();
       const g = S.game;
@@ -1811,6 +1830,7 @@ function applyUpdateWhenIdle() {
   if (!updatePending) return;
   if (S.role) return; // mitten im Spiel nicht unterbrechen
   updatePending = false;
+  try { sessionStorage.setItem(KEY + '.reload', Date.now()); } catch {}
   location.reload();
 }
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
@@ -1830,7 +1850,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 async function checkForUpdate() {
   toast('Suche nach Updates…');
   try { const reg = await navigator.serviceWorker?.getRegistration(); await reg?.update(); } catch {}
-  setTimeout(() => location.reload(), 700);
+  setTimeout(() => { try { sessionStorage.setItem(KEY + '.reload', Date.now()); } catch {} location.reload(); }, 700);
 }
 
 /* ================= „Was ist neu“ ================= */
@@ -1877,18 +1897,14 @@ setTimeout(() => { if (!S.role) showWhatsNew(); }, 500);
 
 render();
 
-// Nach dem Neuladen (oder wenn iOS den Tab verworfen hat) automatisch ins laufende Spiel zurück
-(async () => {
-  let saved = null;
-  try { saved = JSON.parse(sessionStorage.getItem(SKEY) || 'null'); } catch {}
-  if (!saved) {
-    try { saved = JSON.parse(localStorage.getItem(LKEY) || 'null'); } catch {}
-    if (saved?.id && !(await idInUse(saved.id))) {
-      cfg.id = saved.id;
-      sessionStorage.setItem(KEY + '.id', saved.id);
-    } else saved = null;
+// Nur nach einem Neuladen (z. B. Update) automatisch ins laufende Spiel zurück.
+// Wurde die App ganz geschlossen, startet sie auf der Startseite; dort gibt es „Letztes Spiel fortsetzen“.
+async function resumeSaved(saved, fromLocal) {
+  if (fromLocal) {
+    if (!saved?.id || await idInUse(saved.id)) { toast('Das Spiel läuft schon in einem anderen Tab.'); return; }
+    cfg.id = saved.id;
+    sessionStorage.setItem(KEY + '.id', saved.id);
   }
-  if (!saved || Date.now() - saved.at > 6 * 3600e3) return;
   await new Promise(r => window.mqtt ? r() : window.addEventListener('load', r, { once: true }));
   if (saved.role === 'host' && saved.game?.code) {
     setBusy('Spiel wird wiederhergestellt…');
@@ -1897,6 +1913,20 @@ render();
   } else if (saved.role === 'guest' && saved.code) {
     join(saved.code, saved);
   }
+}
+(async () => {
+  let saved = null, fromLocal = false;
+  try { saved = JSON.parse(sessionStorage.getItem(SKEY) || 'null'); } catch {}
+  if (!saved) { try { saved = JSON.parse(localStorage.getItem(LKEY) || 'null'); fromLocal = !!saved; } catch {} }
+  if (!saved || Date.now() - saved.at > 6 * 3600e3) return;
+  const nav = performance.getEntriesByType?.('navigation')?.[0]?.type;
+  const flag = +sessionStorage.getItem(KEY + '.reload') || 0;
+  sessionStorage.removeItem(KEY + '.reload');
+  if (!fromLocal && (nav === 'reload' || Date.now() - flag < 60000)) return resumeSaved(saved, false);
+  // App wurde neu geöffnet: nicht automatisch rein, nur anbieten (30 Min.)
+  const ph = saved.role === 'host' ? saved.game?.phase : saved.game?.phase || saved.phase;
+  if (Date.now() - saved.at < 30 * 60e3 && ph !== 'final') { S.resume = { saved, fromLocal: true }; render(); }
+  try { sessionStorage.removeItem(SKEY); } catch {}
 })();
 // Fragt andere offene Tabs, ob sie diese Spieler-ID gerade benutzen (dann nicht übernehmen)
 function idInUse(id) {

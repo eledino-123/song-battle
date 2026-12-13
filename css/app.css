@@ -683,3 +683,5 @@ body.tiles-on .connbar.on { z-index: 80; }
 .trow .tsong { flex: 1; }
 .tquit { flex: none; padding: 8px 12px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255,255,255,.08); color: var(--text, #fff); font: 700 13px -apple-system, sans-serif; }
 .tquit:active { background: rgba(239,68,68,.35); }
+.resume-card { border-color: rgba(34,211,238,.45); }
+.resume-card p { margin: 0 0 10px; }

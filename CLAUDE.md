@@ -46,3 +46,8 @@
 - Solo zählt nicht für die Saison (`seasonTrack` bricht ab), keine Reaktionsleiste, kein Sieg (`r.win=false`).
 - Tasten-Duell: Rekorde in localStorage `sb-tbest` (Schlüssel Lied|Schwierigkeit|Länge|Modus), `g.t.rec = {prev,isNew}`, HUD zeigt den Rekord, Ergebnis mit Sternen (65/85/97 %).
 - Quiz `qSource` `drap` = Deutschrap: `DRAP` in quiz.js (Artist-Liste), pro Artist ein Zufalls-Hit; Artist muss genau passen (`exactArtist`, z. B. Capo ≠ Capo Plaza).
+- Deutschrap: keine Rapperinnen (`FEMALE` in quiz.js, auch als Feature im Artist/Titel ausgeschlossen).
+
+## Uhr & Wiederherstellen
+- Gast-Uhr: `clockSample(g.ts)` nimmt das Minimum von (jetzt − ts) der letzten 2 Minuten (alte/gespeicherte Nachrichten sind nur „zu spät“), `S.clock` = 0 unter 800 ms.
+- Start: automatisch ins Spiel nur nach Neuladen (`performance` navigation type `reload` oder Flag `KEY.reload`, gesetzt vor `location.reload()`). Nach komplettem Schließen: Startseite mit Karte „Fortsetzen“ (`S.resume`, max. 30 Min., nicht nach `final`).
