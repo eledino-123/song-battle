@@ -3,12 +3,17 @@
 // (Lautstärke-Anstiege = Schläge), damit alle genau dieselben Tasten spielen.
 
 const COUNTDOWN_MS = 4000;
+// travel = Sekunden, die eine Taste von oben bis unten braucht (wird im Lauf des Liedes schneller)
 const DIFF = {
-  easy: { gap: 0.42, travel: 2.3, k: 1.6, label: '🙂 Leicht' },
-  normal: { gap: 0.28, travel: 1.85, k: 1.2, label: '😎 Normal' },
-  hard: { gap: 0.19, travel: 1.45, k: 0.9, label: '🔥 Schwer' },
+  easy: { travel: 1.9, label: '🙂 Leicht' },
+  normal: { travel: 1.4, label: '😎 Normal' },
+  hard: { travel: 1.05, label: '🔥 Schwer' },
 };
 const HIT = 100; // Punkte pro getroffener Taste (+ Combo-Bonus)
+const PERFECT = 50; // Bonus, wenn die Taste genau im Takt (unten) getippt wird
+const HOLD_PPS = 220; // Punkte pro Sekunde beim Halten einer langen Taste
+// Tempo zieht im Lauf an (wie bei echten Piano-Spielen): bis zu 30 % schneller
+export const travelAt = (diff, t) => (DIFF[diff] || DIFF.normal).travel * Math.max(0.7, 1 - t / 400);
 
 // kleiner, wiederholbarer Zufall (gleicher Song → gleiche Spuren)
 function rng(seed) {
@@ -17,45 +22,148 @@ function rng(seed) {
   return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 
-// Schläge finden: Anstiege der Lautstärke (in dB) über einer gleitenden Schwelle
-export function beatTimes(audio, diff = 'normal') {
-  const d = DIFF[diff] || DIFF.normal;
-  const sr = audio.sampleRate, hop = 512, data = audio.getChannelData(0);
+// Hörprobe analysieren: Anschläge (Onsets), Tempo (BPM) und das Raster der Schläge.
+// So liegen die Tasten genau auf dem Takt des Liedes statt irgendwo dazwischen.
+export function analyze(audio) {
+  const sr = audio.sampleRate, hop = 256, fps = sr / hop, data = audio.getChannelData(0);
   const n = Math.floor(data.length / hop);
-  const e = new Float32Array(n);
-  for (let i = 0; i < n; i++) { let s = 0; for (let j = i * hop, k = j + hop; j < k; j++) s += data[j] * data[j]; e[i] = Math.log10(1e-7 + s / hop) * 10; }
-  const flux = new Float32Array(n);
-  for (let i = 1; i < n; i++) flux[i] = Math.max(0, e[i] - e[i - 1]);
-  const W = 22, out = [];
-  let last = -9;
-  for (let i = 2; i < n - 2; i++) {
-    let m = 0, v = 0, c = 0;
-    for (let j = Math.max(0, i - W); j <= Math.min(n - 1, i + W); j++) { m += flux[j]; c++; }
-    m /= c;
-    for (let j = Math.max(0, i - W); j <= Math.min(n - 1, i + W); j++) v += (flux[j] - m) ** 2;
-    const thr = m + d.k * Math.sqrt(v / c) + 0.3;
-    const t = i * hop / sr;
-    if (flux[i] > thr && flux[i] >= flux[i - 1] && flux[i] >= flux[i + 1] && t - last >= d.gap) { out.push(t); last = t; }
+  if (n < fps * 4) return null;
+  // Energie gesamt + Bass (Kick) je Fenster
+  const eAll = new Float32Array(n), eLow = new Float32Array(n);
+  const aLow = 1 - Math.exp(-2 * Math.PI * 150 / sr);
+  let low = 0;
+  for (let i = 0; i < n; i++) {
+    let s = 0, l = 0;
+    for (let j = i * hop, k = j + hop; j < k; j++) { const v = data[j]; low += aLow * (v - low); s += v * v; l += low * low; }
+    eAll[i] = Math.log10(1e-8 + s / hop) * 10; eLow[i] = Math.log10(1e-8 + l / hop) * 10;
   }
-  return out;
+  // Onset-Kurve: positive Anstiege, leicht geglättet
+  const raw = new Float32Array(n);
+  for (let i = 1; i < n; i++) raw[i] = Math.max(0, eAll[i] - eAll[i - 1]) + 1.4 * Math.max(0, eLow[i] - eLow[i - 1]);
+  const env = new Float32Array(n);
+  for (let i = 1; i < n - 1; i++) env[i] = (raw[i - 1] + 2 * raw[i] + raw[i + 1]) / 4;
+  // gleitender Mittelwert abziehen (nur echte Spitzen zählen)
+  const W = Math.round(fps * 0.5), on = new Float32Array(n);
+  let acc = 0;
+  for (let i = 0; i < Math.min(n, W); i++) acc += env[i];
+  for (let i = 0; i < n; i++) {
+    const lo = i - W - 1, hi = i + W;
+    if (hi < n) acc += env[hi];
+    if (lo >= 0) acc -= env[lo];
+    const m = acc / (Math.min(n - 1, hi) - Math.max(0, lo + 1) + 1);
+    on[i] = Math.max(0, env[i] - m);
+  }
+  // Tempo per Autokorrelation (60–190 BPM, bevorzugt um 120)
+  const minL = Math.floor(fps * 60 / 190), maxL = Math.ceil(fps * 60 / 60);
+  const ac = new Float32Array(maxL + 2);
+  for (let L = minL - 1; L <= maxL + 1; L++) { let s = 0; for (let i = 0; i + L < n; i++) s += on[i] * on[i + L]; ac[L] = s / (n - L); }
+  let best = 0, bestL = Math.round(fps / 2);
+  for (let L = minL; L <= maxL; L++) {
+    const bpm = 60 * fps / L;
+    // Treffer auch bei doppeltem Abstand belohnen (echter Takt statt Zufall)
+    const sc = (ac[L] + 0.5 * (ac[2 * L] || 0)) * Math.exp(-0.5 * (Math.log2(bpm / 120) / 0.9) ** 2);
+    if (sc > best) { best = sc; bestL = L; }
+  }
+  // Feinjustierung (Parabel)
+  const y0 = ac[bestL - 1], y1 = ac[bestL], y2 = ac[bestL + 1], den = y0 - 2 * y1 + y2;
+  const Lf = bestL + (den ? Math.max(-0.5, Math.min(0.5, 0.5 * (y0 - y2) / den)) : 0);
+  const P = Lf / fps; // Sekunden pro Schlag
+  // Phase: wo liegt der erste Schlag?
+  const val = t => { const f = t * fps; const i = Math.floor(f); return i >= 0 && i < n - 1 ? on[i] + (on[i + 1] - on[i]) * (f - i) : 0; };
+  let bestPh = 0, bestS = -1;
+  for (let k = 0; k < 64; k++) {
+    const ph = P * k / 64;
+    let s = 0;
+    for (let t = ph; t < n / fps; t += P) s += val(t);
+    if (s > bestS) { bestS = s; bestPh = ph; }
+  }
+  // Schläge verfolgen und an echte Anschläge in der Nähe andocken (kleine Tempo-Schwankungen)
+  const peakNear = (t, w) => { let bi = -1, bv = 0; for (let i = Math.max(1, Math.round((t - w) * fps)); i <= Math.min(n - 2, Math.round((t + w) * fps)); i++) if (on[i] > bv && on[i] >= on[i - 1] && on[i] >= on[i + 1]) { bv = on[i]; bi = i; } return bi < 0 ? null : { t: bi / fps, v: bv }; };
+  let mean = 0; for (let i = 0; i < n; i++) mean += on[i]; mean /= n;
+  const beats = [];
+  for (let t = bestPh; t < n / fps - 0.05; ) {
+    const pk = peakNear(t, 0.06);
+    const b = pk && pk.v > mean * 2 ? t + 0.5 * (pk.t - t) : t;
+    beats.push(b);
+    t = b + P;
+  }
+  // Stärke an einem Zeitpunkt (relativ zum Durchschnitt) und Lautstärke (für lange Tasten)
+  const strength = t => { let v = 0; for (let i = Math.max(0, Math.round((t - 0.035) * fps)); i <= Math.min(n - 1, Math.round((t + 0.035) * fps)); i++) v = Math.max(v, on[i]); return v / (mean * 3 + 1e-6); };
+  let eMax = -200; for (let i = 0; i < n; i++) eMax = Math.max(eMax, eAll[i]);
+  const loud = (a, b) => { let s = 0, c = 0; for (let i = Math.max(0, Math.round(a * fps)); i < Math.min(n, Math.round(b * fps)); i++) { s += eAll[i]; c++; } return c ? s / c - eMax : -99; };
+  return { bpm: Math.round(600 * fps / Lf) / 10, P, beats, strength, loud };
 }
 
-// Aus Schlägen eine Tastenfolge machen: [Zeit in ms, Spur 0–3]
-export function makeChart(times, diff, seed, dur = 30, from = 1.6) {
-  const d = DIFF[diff] || DIFF.normal;
-  let ts = times.filter(t => t >= from && t <= dur - 0.8);
-  // Ohne brauchbare Schläge (Hörprobe nicht ladbar): gleichmäßiger Takt
-  if (ts.length < dur / 3) { ts = []; const step = Math.max(d.gap, 0.5); for (let t = from; t <= dur - 0.8; t += step) ts.push(+t.toFixed(3)); }
-  // Lange Pausen auffüllen, damit es nie langweilig wird
-  const filled = [];
-  for (let i = 0; i < ts.length; i++) {
-    filled.push(ts[i]);
-    const gap = (ts[i + 1] ?? ts[i]) - ts[i];
-    if (gap > 1.3) { const k = Math.floor(gap / 0.6); for (let j = 1; j < k; j++) filled.push(ts[i] + gap * j / k); }
-  }
+// Aus der Analyse eine Tastenfolge bauen: [Zeit ms, Spur 0–3, Haltedauer ms (lange Taste)]
+// Leicht: jeder Schlag · Normal: + Achtel bei Anschlägen · Schwer: Achtel, Sechzehntel, Doppeltasten
+export function makeChart(an, diff, seed, dur = 30, from = 1.6) {
   const r = rng(seed);
-  let lane = Math.floor(r() * 4);
-  return filled.map(t => { lane = (lane + 1 + Math.floor(r() * 3)) % 4; return [Math.round(t * 1000), lane]; });
+  const end = dur - 0.8;
+  let P, beats, strength, loud;
+  if (an && an.beats.length >= 8) ({ P, beats, strength, loud } = an);
+  else {
+    // keine Analyse möglich: festes 120-BPM-Raster
+    P = 0.5; beats = []; for (let t = 0; t < dur; t += P) beats.push(t);
+    strength = t => (Math.round(t / P * 2) % 2 ? 0.8 : 1.2) + 0.3 * Math.sin(t * 1.7); loud = () => -6;
+  }
+  // Raster: Schlag (0), Achtel (1), Sechzehntel (2)
+  const slots = [];
+  beats.forEach((b, i) => {
+    const nb = beats[i + 1] ?? b + P, d = nb - b;
+    slots.push({ t: b, lv: 0, bi: i });
+    slots.push({ t: b + d / 4, lv: 2, bi: i }, { t: b + d / 2, lv: 1, bi: i }, { t: b + 3 * d / 4, lv: 2, bi: i });
+  });
+  const use = slots.filter(s => s.t >= from && s.t <= end).filter(s => {
+    const st = strength(s.t);
+    if (diff === 'easy') return s.lv === 0 ? st > 0.15 || s.bi % 2 === 0 : false;
+    if (diff === 'hard') return s.lv === 0 || (s.lv === 1 && st > 0.35) || (s.lv === 2 && st > 1.1);
+    return s.lv === 0 || (s.lv === 1 && st > 0.55); // normal
+  });
+  // Lange Tasten: dort, wo der Klang weiterklingt, aber kaum neue Anschläge kommen
+  const beatsIn = use.filter(s => s.lv === 0);
+  const holdLen = { easy: [2, 3], normal: [1.5, 2], hard: [1, 1.5] }[diff] || [1.5, 2];
+  const cands = beatsIn.map(s => {
+    const h = holdLen[r() < 0.5 ? 0 : 1], e = s.t + h * P;
+    if (e > end) return null;
+    const inside = use.filter(o => o.t > s.t + 0.01 && o.t < e - 0.01);
+    const att = inside.length ? inside.reduce((m, o) => m + strength(o.t), 0) / inside.length : 0;
+    return { s, h, e, sc: loud(s.t, e) * 0.08 - att + strength(s.t) * 0.3 + r() * 0.25 };
+  }).filter(Boolean).sort((a, b) => b.sc - a.sc);
+  const want = Math.max(2, Math.round(beatsIn.length / (diff === 'easy' ? 7 : 9)));
+  const holds = [];
+  for (const c of cands) {
+    if (holds.length >= want) break;
+    if (holds.some(h => c.s.t < h.e + 3 * P && h.s.t < c.e + 3 * P)) continue;
+    holds.push(c);
+  }
+  const notes = [];
+  const busy = [0, 0, 0, 0]; // Spur belegt bis (Finger hält eine lange Taste)
+  let last = Math.floor(r() * 4), lastT = -9;
+  const pick = (t, not = -1) => {
+    const free = [0, 1, 2, 3].filter(l => busy[l] <= t + 0.05 && l !== not && l !== last);
+    const opts = free.length ? free : [0, 1, 2, 3].filter(l => l !== not && l !== last);
+    return opts[Math.floor(r() * opts.length)];
+  };
+  for (const s of use) {
+    const hd = holds.find(h => h.s === s);
+    if (!hd && holds.some(h => s.t > h.s.t + 0.01 && s.t < h.e - 0.01)) {
+      // während einer langen Taste nur in anderen Spuren weiterspielen (ab Normal)
+      if (diff === 'easy' || s.lv !== 0) continue;
+    }
+    const lane = pick(s.t);
+    if (hd) {
+      const ms = Math.round((hd.e - s.t) * 1000 - Math.min(120, P * 250));
+      notes.push([Math.round(s.t * 1000), lane, ms]);
+      busy[lane] = hd.e + 0.1;
+    } else notes.push([Math.round(s.t * 1000), lane]);
+    // Doppeltaste auf betonten Schlägen (nur Schwer)
+    if (diff === 'hard' && s.lv === 0 && !hd && strength(s.t) > 1.4 && s.t - lastT > 2 * P && r() < 0.6) {
+      const l2 = pick(s.t, lane);
+      if (l2 !== undefined) { notes.push([Math.round(s.t * 1000), l2]); lastT = s.t; }
+    }
+    last = lane;
+  }
+  return notes;
 }
 
 const norm = t => String(t || '').toLowerCase().replace(/\s*[([].*?[)\]]/g, '').replace(/\s+-\s+.*$/, '').replace(/[^\p{L}\p{N}]+/gu, '');
@@ -147,9 +255,11 @@ export function initTiles(x) {
       const audio = audios[k];
       const d = Math.min(31, audio?.duration || 30);
       // ab dem 2. Abschnitt geht es ohne Pause weiter
-      makeChart(audio ? beatTimes(audio, pt.diff) : [], pt.diff, pt.song.id + pt.diff + k, d, k ? 0.4 : 1.6)
-        .forEach(([ms, lane]) => notes.push([ms + Math.round(at * 1000), lane]));
-      segs.push({ song: { id: pt.song.id, title: pt.song.title, artist: pt.song.artist, art: pt.song.art, url: pt.song.url, preview: pt.song.preview }, start: at, dur: d });
+      let an = null;
+      try { an = audio ? analyze(audio) : null; } catch { an = null; }
+      makeChart(an, pt.diff, pt.song.id + pt.diff + k, d, k ? 0.4 : 1.6)
+        .forEach(([ms, lane, hold]) => notes.push(hold ? [ms + Math.round(at * 1000), lane, hold] : [ms + Math.round(at * 1000), lane]));
+      segs.push({ song: { id: pt.song.id, title: pt.song.title, artist: pt.song.artist, art: pt.song.art, url: pt.song.url, preview: pt.song.preview }, start: at, dur: d, bpm: an?.bpm || 0 });
       at += d;
     });
     const now = Date.now();
@@ -210,7 +320,7 @@ export function initTiles(x) {
   function sendScore(fin) {
     const st = play;
     if (!st) return;
-    const m = { t: 'tscore', s: st.s, c: st.combo, fin, acc: st.acc(), max: st.max, hits: st.hits, miss: st.miss };
+    const m = { t: 'tscore', s: Math.round(st.s), c: st.combo, fin, acc: st.acc(), max: st.max, hits: st.hits, miss: st.miss };
     if (isHost()) score(mePl(), m); else S.net?.send(m);
   }
 
@@ -228,9 +338,9 @@ export function initTiles(x) {
   const segs = g => g.t.chart.segs || [{ song: g.t.prop.song, start: 0, dur: g.t.chart.dur }];
   const segAt = (g, t) => { const l = segs(g); let i = 0; while (i < l.length - 1 && t >= l[i + 1].start) i++; return l[i]; };
   function begin(g) {
-    const notes = g.t.chart.notes.map(([ms, lane]) => ({ t: ms / 1000, lane, hit: null }));
+    const notes = g.t.chart.notes.map(([ms, lane, hold]) => ({ t: ms / 1000, lane, hit: null, h: (hold || 0) / 1000 }));
     play = {
-      key: g.code + g.round, notes, s: 0, combo: 0, max: 0, hits: 0, miss: 0, wrong: 0, pts: 0, fx: [], lane: [0, 0, 0, 0], sent: 0, fin: false, music: false,
+      key: g.code + g.round, notes, holds: new Map(), s: 0, combo: 0, max: 0, hits: 0, miss: 0, wrong: 0, pts: 0, perf: 0, holdOk: 0, fx: [], lane: [0, 0, 0, 0], sent: 0, fin: false, music: false,
       acc() { return notes.length ? Math.round(this.hits / notes.length * 1000) / 10 : 0; },
     };
     segs(g).forEach(sg => preload(sg.song.preview));
@@ -239,36 +349,65 @@ export function initTiles(x) {
   function judge(text, cls) { play.fx.push({ text, cls, at: performance.now() }); if (play.fx.length > 4) play.fx.shift(); }
   // Getippt wird direkt auf die Taste, egal wo sie gerade ist (keine Linie)
   let geo = null; // aktuelle Maße der Leinwand
-  function tap(lane, y) {
+  const trv = (g, t) => travelAt(g.t.chart.diff, t);
+  const yAt = (g, nt, t) => geo.H * (1 - (nt - t) / trv(g, nt)); // Unterkante einer Taste zur Zeit nt
+  function tap(lane, y, pid) {
     const g = S.game;
     if (!play || g.phase !== 'tplay' || !geo) return;
     const t = songTime();
     if (t < -0.2) return;
     play.lane[lane] = performance.now();
-    const tol = Math.max(18, geo.th * 0.25);
+    const tol = Math.max(14, geo.th * 0.18);
     let best = null, bestD = 1e9;
     for (const n of play.notes) {
       const dt = n.t - t;
-      if (dt > geo.travel * 1.2) break;
+      if (dt > trv(g, n.t) * 1.2) break;
       if (n.hit || n.lane !== lane) continue;
-      const bottom = geo.H * (1 - dt / geo.travel), top = bottom - geo.th;
+      const bottom = yAt(g, n.t, t), top = n.h ? yAt(g, n.t + n.h, t) - geo.th : bottom - geo.th;
       if (y < top - tol || y > bottom + tol) continue;
-      const d = Math.abs(y - (top + bottom) / 2);
+      // die unterste Taste zuerst
+      const d = geo.H - bottom;
       if (d < bestD) { best = n; bestD = d; }
     }
     if (!best) {
-      play.wrong++; play.combo = 0; play.s = Math.max(0, play.s - 20);
-      judge('DANEBEN −20', 'bad');
+      play.wrong++; play.combo = 0; play.s = Math.max(0, play.s - 30);
+      judge('DANEBEN −30', 'bad');
       if (!cfg.mute) beep([[180, 0, .08]], .1);
       return;
     }
-    best.hit = 'ok';
+    best.hit = best.h ? 'hold' : 'ok';
     best.at = t;
     play.combo++; play.max = Math.max(play.max, play.combo); play.hits++;
-    const pts = HIT + 2 * Math.min(play.combo, 50);
+    // im Takt = Taste erreicht gerade den unteren Rand
+    const perfect = Math.abs(best.t - t) <= 0.13;
+    const pts = HIT + 2 * Math.min(play.combo, 50) + (perfect ? PERFECT : 0);
     play.s += pts;
-    judge('+' + pts, play.combo >= 10 ? 'perfect' : 'great');
+    if (perfect) play.perf++;
+    judge(perfect ? `PERFEKT +${pts}` : '+' + pts, perfect ? 'perfect' : 'great');
+    if (best.h) { best.last = Math.max(t, best.t - 0.3); best.pid = pid; play.holds.set(pid ?? 'k' + lane, best); }
     if (play.combo % 25 === 0) { judge(`${play.combo} COMBO! 🔥`, 'combo'); buzz([20, 30, 20]); }
+  }
+  // Finger losgelassen: lange Taste fertig?
+  function release(pid) {
+    const n = play?.holds.get(pid);
+    if (!n) return;
+    play.holds.delete(pid);
+    if (n.hit !== 'hold') return;
+    const t = songTime();
+    holdPts(n, t);
+    if (n.t + n.h - t > 0.18) { n.hit = 'rel'; play.combo = 0; judge('ZU FRÜH LOSGELASSEN', 'bad'); }
+    else holdDone(n);
+  }
+  function holdPts(n, t) {
+    const to = Math.min(t, n.t + n.h);
+    if (to > n.last) { play.s += (to - n.last) * HOLD_PPS; n.last = to; }
+  }
+  function holdDone(n) {
+    n.hit = 'held';
+    play.s += PERFECT;
+    play.holdOk++;
+    judge(`GEHALTEN +${PERFECT}`, 'perfect');
+    buzz(15);
   }
 
   let raf = 0, cv = null, ctx2 = null;
@@ -291,10 +430,16 @@ export function initTiles(x) {
       }
     }
     // verpasste Tasten: unten aus dem Bild gerutscht
-    const gone = geo ? geo.travel * (geo.th / geo.H) + 0.05 : 0.3;
     for (const n of play.notes) {
+      const gone = geo ? trv(g, n.t) * (geo.th / geo.H) + 0.05 : 0.3;
       if (n.t > t - gone) break;
       if (!n.hit) { n.hit = 'miss'; play.miss++; play.combo = 0; judge('VERPASST', 'bad'); }
+    }
+    // lange Tasten, die gerade gehalten werden
+    for (const [pid, n] of play.holds) {
+      if (n.hit !== 'hold') { play.holds.delete(pid); continue; }
+      holdPts(n, t);
+      if (t >= n.t + n.h - 0.04) { play.holds.delete(pid); holdDone(n); }
     }
     draw(g, t);
     const now = Date.now();
@@ -315,8 +460,8 @@ export function initTiles(x) {
     const c = ctx2;
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.clearRect(0, 0, W, H);
-    const lw = W / 4, travel = (DIFF[g.t.chart.diff] || DIFF.normal).travel, th = Math.min(H * 0.17, lw * 1.45);
-    geo = { W, H, th, travel };
+    const lw = W / 4, th = Math.min(H * 0.15, lw * 1.3);
+    geo = { W, H, th };
     const nowP = performance.now();
     for (let i = 0; i < 4; i++) {
       c.fillStyle = i % 2 ? 'rgba(255,255,255,.035)' : 'rgba(255,255,255,.065)';
@@ -326,16 +471,17 @@ export function initTiles(x) {
     }
     // Tasten
     for (const n of play.notes) {
-      const dt = n.t - t;
-      if (dt > travel * 1.2) break;
-      if (dt < -travel * 0.5) continue;
-      const y = H * (1 - dt / travel); // Unterkante der Taste
+      const tr = trv(g, n.t), dt = n.t - t;
+      if (dt > tr * 1.2) break;
+      if (dt + n.h < -tr * 0.5) continue;
+      const y = yAt(g, n.t, t); // Unterkante der Taste
       const x0 = n.lane * lw + 4, w = lw - 8;
+      if (n.h) { drawHold(c, g, n, t, x0, w, y, th, H); continue; }
       if (n.hit && n.hit !== 'miss') {
         // getroffen: kurz aufleuchten und verschwinden (an der Stelle, wo sie getippt wurde)
         const k = Math.min(1, (t - n.at) / 0.25);
         if (k >= 1) continue;
-        const yh = H * (1 - (n.t - n.at) / travel);
+        const yh = yAt(g, n.t, n.at);
         c.globalAlpha = 1 - k;
         c.fillStyle = '#ffc53d';
         rr(c, x0 - k * 8, yh - th - k * 8, w + k * 16, th + k * 16, 12); c.fill();
@@ -356,7 +502,8 @@ export function initTiles(x) {
       c.font = `900 ${Math.round(W * 0.28)}px ui-rounded, -apple-system, sans-serif`;
       c.fillText(String(Math.ceil(-t)), W / 2, H * 0.42);
       c.font = `800 18px -apple-system, sans-serif`;
-      c.fillText('Tipp jede Taste an, bevor sie unten rausfällt', W / 2, H * 0.58);
+      c.fillText('Tippen, wenn die Taste unten ankommt', W / 2, H * 0.58);
+      c.fillText('Lange Tasten gedrückt halten ✋', W / 2, H * 0.58 + 26);
     }
     // Bewertung + Combo
     c.textAlign = 'center'; c.textBaseline = 'middle';
@@ -377,6 +524,32 @@ export function initTiles(x) {
     const me = document.getElementById('tme');
     if (me) me.textContent = fmt(play.s);
   }
+  // lange Taste: hoher Balken; beim Halten füllt er sich von unten golden
+  function drawHold(c, g, n, t, x0, w, y, th, H) {
+    if (n.hit === 'held' && t - (n.t + n.h) > 0.3) return;
+    let top = yAt(g, n.t + n.h, t) - th, bot = y;
+    const holding = n.hit === 'hold' || n.hit === 'held';
+    if (holding) bot = Math.min(bot, H); // gehaltene Taste bleibt am unteren Rand
+    if (bot - top < 12) top = bot - 12;
+    const gr = c.createLinearGradient(0, top, 0, bot);
+    if (n.hit === 'miss' || n.hit === 'rel') { gr.addColorStop(0, '#450a0a'); gr.addColorStop(1, '#b91c1c'); }
+    else { gr.addColorStop(0, '#0e7490'); gr.addColorStop(1, '#6d28d9'); }
+    c.fillStyle = gr;
+    rr(c, x0, top, w, bot - top, 12); c.fill();
+    // Mittellinie (zeigt: halten!)
+    c.fillStyle = 'rgba(255,255,255,.35)';
+    c.fillRect(x0 + w / 2 - 2, top + 10, 4, Math.max(0, bot - top - th * 0.6 - 10));
+    // Kopf
+    c.fillStyle = n.hit === 'miss' || n.hit === 'rel' ? '#ef4444' : '#22d3ee';
+    rr(c, x0, Math.max(top, bot - th * 0.6), w, Math.min(th * 0.6, bot - top), 12); c.fill();
+    if (holding) {
+      const k = n.hit === 'held' ? 1 : Math.max(0, Math.min(1, (t - n.at) / Math.max(0.05, n.t + n.h - n.at)));
+      const fh = (bot - top) * k;
+      c.fillStyle = 'rgba(255,197,61,.9)';
+      rr(c, x0, bot - fh, w, fh, 12); c.fill();
+      if (n.hit === 'hold') { c.fillStyle = 'rgba(255,255,255,.9)'; c.fillRect(x0, bot - fh - 3, w, 3); }
+    }
+  }
   function rr(c, x0, y0, w, h, r) { c.beginPath(); c.moveTo(x0 + r, y0); c.arcTo(x0 + w, y0, x0 + w, y0 + h, r); c.arcTo(x0 + w, y0 + h, x0, y0 + h, r); c.arcTo(x0, y0 + h, x0, y0, r); c.arcTo(x0, y0, x0 + w, y0, r); c.closePath(); }
   function hud(g) {
     const el = document.getElementById('topp');
@@ -391,9 +564,13 @@ export function initTiles(x) {
     if (!play || play.key !== g.code + g.round) begin(g);
     cv.addEventListener('pointerdown', e => {
       e.preventDefault();
+      try { cv.setPointerCapture(e.pointerId); } catch {}
       const r = cv.getBoundingClientRect();
-      tap(Math.max(0, Math.min(3, Math.floor((e.clientX - r.left) / r.width * 4))), e.clientY - r.top);
+      tap(Math.max(0, Math.min(3, Math.floor((e.clientX - r.left) / r.width * 4))), e.clientY - r.top, e.pointerId);
     });
+    const up = e => release(e.pointerId);
+    cv.addEventListener('pointerup', up);
+    cv.addEventListener('pointercancel', up);
     hud(g);
     if (!raf) raf = requestAnimationFrame(loop);
   }
@@ -508,5 +685,5 @@ export function initTiles(x) {
   }
   const lobbyHint = g => `🎹 Tasten-Duell · ${(DIFF[g.settings.tDiff] || DIFF.normal).label} · ${({ 1: '30 s', 2: '1 Min.', 3: '1,5 Min.', 5: '2,5 Min.' })[g.settings.tLen || 3] || ''}${(g.settings.tLen || 3) > 1 ? ((g.settings.tMode || 'medley') === 'medley' ? ' Medley' : ' (Wiederholung)') : ''} · Lied selbst wählen`;
 
-  return { start, message, tick, view, key, patch, after, propose: myPropose, accept: myAccept, next, end, resume, lobbySettings, lobbyHint, reset: () => { play = null; } };
+  return { start, message, tick, view, key, patch, after, propose: myPropose, accept: myAccept, next, end, resume, lobbySettings, lobbyHint, reset: () => { play = null; }, debug: () => play && Object.assign(play, { now: songTime(), geo }) };
 }

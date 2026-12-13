@@ -6,6 +6,16 @@
 
 export const CHANGELOG = [
   {
+    version: 24,
+    date: '2026-12-13',
+    title: 'Tasten-Duell: schwerer, im Takt & lange Tasten',
+    items: [
+      ['🥁', 'Genau im Takt', 'Die App erkennt jetzt das Tempo (BPM) jedes Liedes und setzt alle Tasten genau auf die Schläge, Achtel und Sechzehntel. Tippst du, wenn eine Taste unten ankommt, gibt es PERFEKT +50.'],
+      ['✋', 'Lange Tasten zum Halten', 'Neu sind lange Balken: antippen und gedrückt halten, bis sie ganz durch sind. Halten gibt laufend Punkte plus Bonus. Zu früh loslassen kostet die Combo.'],
+      ['🔥', 'Deutlich schwerer', 'Die Tasten fallen schneller, es gibt mehr davon, und im Lauf des Liedes wird es immer schneller. Auf Schwer kommen Doppeltasten für zwei Finger. Daneben tippen kostet jetzt 30.'],
+    ],
+  },
+  {
     version: 23,
     date: '2026-12-13',
     title: 'Tasten-Duell: ohne Linie & Medley',

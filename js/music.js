@@ -321,7 +321,7 @@ function deckFade(node, to, ms) {
 export const deck = {
   get url() { return deckCur?.url || null; },
   // aktuelle Position im Song (Sekunden)
-  pos() { return deckCur && actx ? +(deckCur.at + actx.currentTime - deckCur.t0).toFixed(2) : -1; },
+  pos() { return deckCur && actx ? Math.max(0, deckCur.at + actx.currentTime - deckCur.t0 - (actx.outputLatency || actx.baseLatency || 0)) : -1; },
   // true = läuft über das Deck; false = Deck nicht verfügbar (dann normaler Player)
   async play(song, { at = 0, fade = 0 } = {}) {
     if (!song?.preview) return false;
