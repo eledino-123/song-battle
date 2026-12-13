@@ -406,3 +406,49 @@ function emit() { listeners.forEach(f => f()); }
 audio.addEventListener('ended', () => { if (!deck.url) current = null; emit(); });
 audio.addEventListener('pause', emit);
 audio.addEventListener('play', emit);
+
+/* ---------- Direkter Apple-Music-Link zu einem Lied ---------- */
+// Songs von Deezer haben keinen Apple-Link. Wir suchen das Lied bei Apple (Titel + Artist)
+// und nehmen sonst song.link (Deezer-Link → Apple-Music-Link). Ergebnis wird gemerkt.
+const AM_KEY = 'sb-amlinks';
+const amLinks = (() => { try { return new Map(Object.entries(JSON.parse(localStorage.getItem(AM_KEY) || '{}'))); } catch { return new Map(); } })();
+const amBusy = new Map();
+const amKey = s => `${s?.title || ''}|${s?.artist || ''}`.toLowerCase();
+const amNorm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s*[([].*?[)\]]/g, '').replace(/\s+-\s+.*$/, '').replace(/[^\p{L}\p{N}]+/gu, '');
+const amArtists = a => String(a || '').toLowerCase().split(/,|&|\sx\s|\sfeat\.?\s|\sft\.?\s|\sund\s|\sand\s/).map(amNorm).filter(Boolean);
+export function appleCached(s) { return amLinks.get(amKey(s)) || null; }
+export function appleUrl(s, store = 'DE') {
+  const k = amKey(s);
+  if (!s?.title) return Promise.resolve(null);
+  if (amLinks.has(k)) return Promise.resolve(amLinks.get(k));
+  if (amBusy.has(k)) return amBusy.get(k);
+  const p = (async () => {
+    let u = null;
+    // 1) Apple-Suche
+    try {
+      const url = `${API}?term=${encodeURIComponent(`${s.title} ${s.artist}`)}&media=music&entity=song&limit=15&country=${store}`;
+      const data = await Promise.any([withTimeout(itunesFetch(url), 5000), jsonp(url, 5000)]);
+      const t = amNorm(s.title), A = amArtists(s.artist);
+      const hits = (data.results || []).filter(r => r.kind === 'song' && r.trackViewUrl);
+      const ok = r => amArtists(r.artistName).some(x => A.some(y => x === y || (x.length >= 4 && y.length >= 4 && (x.includes(y) || y.includes(x)))));
+      const r = hits.find(r => ok(r) && amNorm(r.trackName) === t) || hits.find(r => ok(r) && (amNorm(r.trackName).startsWith(t) || t.startsWith(amNorm(r.trackName))));
+      if (r) u = r.trackViewUrl;
+    } catch {}
+    // 2) song.link mit dem Deezer-Link
+    if (!u && /deezer\.com/.test(s.url || '')) {
+      try {
+        const res = await withTimeout(fetch(`https://api.song.link/v1-alpha.1/links?url=${encodeURIComponent(s.url)}&userCountry=${store}`), 6000);
+        if (res.ok) { const j = await res.json(); u = j.linksByPlatform?.appleMusic?.url || j.linksByPlatform?.itunes?.url || null; }
+      } catch {}
+    }
+    if (u && /^https:\/\/([a-z]+\.)?(music|itunes)\.apple\.com\//.test(u)) {
+      amLinks.set(k, u);
+      while (amLinks.size > 400) amLinks.delete(amLinks.keys().next().value);
+      try { localStorage.setItem(AM_KEY, JSON.stringify(Object.fromEntries(amLinks))); } catch {}
+    } else u = null;
+    amBusy.delete(k);
+    return u;
+  })();
+  amBusy.set(k, p);
+  return p;
+}

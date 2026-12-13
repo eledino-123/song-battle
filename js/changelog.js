@@ -6,6 +6,14 @@
 
 export const CHANGELOG = [
   {
+    version: 32,
+    date: '2026-12-13',
+    title: 'Apple Music: direkt zum Lied',
+    items: [
+      ['🍎', 'Direkt zum Lied', 'Der Apple-Music-Knopf öffnet jetzt genau das Lied, nicht mehr nur die Suche. Die App sucht den passenden Apple-Link im Hintergrund, sobald der Knopf erscheint, und merkt ihn sich.'],
+    ],
+  },
+  {
     version: 31,
     date: '2026-12-13',
     title: 'Deutschrap: richtiger Luciano',

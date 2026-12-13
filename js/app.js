@@ -1,5 +1,5 @@
 import { THEMES, randomTheme, themeProfile, themesFor, PACKS } from './themes.js';
-import { searchSongs, enrichSong, findCover, coverFor, findHook, decodeMono, whoosh, beep, preload, deck, player, sound, STORES } from './music.js';
+import { appleUrl as resolveApple, appleCached, searchSongs, enrichSong, findCover, coverFor, findHook, decodeMono, whoosh, beep, preload, deck, player, sound, STORES } from './music.js';
 import { judge, LANG_NAMES } from './judge.js';
 import { hostRoom, joinRoom, cleanCode } from './net.js';
 import { CHANGELOG, WELCOME } from './changelog.js';
@@ -37,8 +37,25 @@ const buzz = (ms = 12) => haptic(ms);
 const GAMES = ['song', 'auction', 'quiz', 'tiles'];
 const appleUrl = u => typeof u === 'string' && /^https:\/\/([a-z0-9.-]+\.)?(mzstatic\.com|apple\.com|dzcdn\.net|deezer\.com)\//i.test(u) ? u : '';
 // Direkt zum Song in Apple Music (bei Deezer-Treffern über die Apple-Music-Suche)
-const appleLink = s => /^https:\/\/(music|itunes)\.apple\.com\//.test(s?.url || '') ? s.url
-  : `https://music.apple.com/${(cfg.store || 'de').toLowerCase()}/search?term=${encodeURIComponent(`${s?.title || ''} ${s?.artist || ''}`.trim())}`;
+// Apple-Music-Link: direkt zum Lied. Ist er noch nicht bekannt, erst die Suche; afterRender ersetzt ihn, sobald gefunden.
+const amWait = new Map(); // Such-Link -> Song
+const appleLink = s => {
+  if (/^https:\/\/(music|itunes)\.apple\.com\//.test(s?.url || '')) return s.url;
+  const hit = appleCached(s);
+  if (hit) return hit;
+  const u = `https://music.apple.com/${(cfg.store || 'de').toLowerCase()}/search?term=${encodeURIComponent(`${s?.title || ''} ${s?.artist || ''}`.trim())}`;
+  if (s?.title) amWait.set(u, s);
+  return u;
+};
+function fixAppleLinks() {
+  document.querySelectorAll('a[href*="music.apple.com/"][href*="/search?term="]').forEach(a => {
+    const href = a.getAttribute('href'), song = amWait.get(href);
+    if (!song) return;
+    resolveApple(song, cfg.store || 'DE').then(u => {
+      if (u) document.querySelectorAll('a').forEach(b => { if (b.getAttribute('href') === href) b.setAttribute('href', u); });
+    });
+  });
+}
 function toast(msg) {
   const t = document.createElement('div');
   t.className = 'toast'; t.textContent = msg;
@@ -1532,6 +1549,7 @@ function render() {
 // Effekte nach dem Zeichnen: Punkte hochzählen, Konfetti beim Sieg, Bildschirm wach halten
 function afterRender(changed) {
   const g = S.game;
+  fixAppleLinks();
   keepAwake(!!g && g.phase !== 'lobby');
   $$('.rcard.fresh .score strong').forEach(el => countUp(el));
   if (!g || !changed) return;
