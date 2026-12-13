@@ -685,3 +685,12 @@ body.tiles-on .connbar.on { z-index: 80; }
 .tquit:active { background: rgba(239,68,68,.35); }
 .resume-card { border-color: rgba(34,211,238,.45); }
 .resume-card p { margin: 0 0 10px; }
+
+/* Gerade online */
+.onl-big { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; margin: 4px 0 10px; }
+.onl-big div { background: var(--card-2); border-radius: 14px; padding: 10px 4px; display: flex; flex-direction: column; }
+.onl-big strong { font: 900 30px var(--display); color: var(--gold); line-height: 1.1; font-variant-numeric: tabular-nums; }
+.onl-big small { color: var(--muted); font-size: 12px; }
+.onl-list { list-style: none; margin: 0 0 6px; padding: 0; }
+.onl-list li { display: flex; justify-content: space-between; padding: 7px 2px; border-bottom: 1px solid var(--line); }
+.onl-list li:last-child { border-bottom: 0; }

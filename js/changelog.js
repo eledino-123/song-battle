@@ -6,6 +6,14 @@
 
 export const CHANGELOG = [
   {
+    version: 33,
+    date: '2026-12-13',
+    title: 'Neu: Wer ist gerade online?',
+    items: [
+      ['📡', 'Gerade online', 'In den Einstellungen siehst du jetzt live, wie viele Leute die App offen haben, wie viele gerade spielen und in welchem Spiel. Komplett anonym: Es werden keine Namen übertragen.'],
+    ],
+  },
+  {
     version: 32,
     date: '2026-12-13',
     title: 'Apple Music: direkt zum Lied',

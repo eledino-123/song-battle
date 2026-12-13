@@ -1,4 +1,5 @@
 import { THEMES, randomTheme, themeProfile, themesFor, PACKS } from './themes.js';
+import { startPresence, setPresence, watchPresence } from './presence.js';
 import { appleUrl as resolveApple, appleCached, searchSongs, enrichSong, findCover, coverFor, findHook, decodeMono, whoosh, beep, preload, deck, player, sound, STORES } from './music.js';
 import { judge, LANG_NAMES } from './judge.js';
 import { hostRoom, joinRoom, cleanCode } from './net.js';
@@ -892,6 +893,10 @@ function vSettings() {
   <section class="screen">
     <div class="top"><button class="back" data-act="home">‹ Zurück</button><h2>Einstellungen</h2><span></span></div>
     <div class="card">
+      <p class="lbl">📡 Gerade online</p>
+      <div id="online"><p class="hint">Verbinde…</p></div>
+    </div>
+    <div class="card">
       <label class="lbl" for="store">Apple-Music-Land für die Suche</label>
       <select id="store">${STORES.map(([c, n]) => `<option value="${c}" ${c === cfg.store ? 'selected' : ''}>${n}</option>`).join('')}</select>
       <p class="hint">Im Katalog jedes Landes sind fast alle internationalen Songs: Deutschrap, französischer und niederländischer Rap, US-Hip-Hop, Pop, Latin und mehr. Das Land ändert nur, welche Treffer zuerst kommen.</p>
@@ -1467,6 +1472,23 @@ const QZ = initQuiz({ S, H, cfg, sync, toast, buzz, beep, esc, avatarEl, isHost,
 const TL = initTiles({ S, cfg, sync, toast, buzz, beep, esc, avatarEl, isHost, cover, decodeMono, searchSongs, preload, playSong, player, deck, appleLink, cleanSong, confetti,
   rivalCard: g => rivalCard(g) + seasonCard(g), render: () => render(), resultsHtml: () => resultsHtml(), scoreTable: g => scoreTable(g), playBtn: s => playBtn(s) });
 let lastKey = '';
+let presStop = null;
+const GNAME = { song: ['🎤', 'Song Battle'], quiz: ['🎧', 'Errate den Song'], tiles: ['🎹', 'Tasten-Duell'], auction: ['🔨', 'Bieterduell'] };
+function presenceUi() {
+  const el = document.getElementById('online');
+  if (S.screen === 'settings' && !S.game && el) {
+    if (!presStop) presStop = watchPresence(st => {
+      const box = document.getElementById('online');
+      if (!box) return;
+      if (!st.ready && !st.total) { box.innerHTML = '<p class="hint">Verbinde…</p>'; return; }
+      const rows = Object.entries(GNAME).map(([k, [e, n]]) => `<li><span>${e} ${n}</span><b>${st.by[k] || 0}</b></li>`).join('');
+      box.innerHTML = `<div class="onl-big"><div><strong>${st.total}</strong><small>in der App</small></div><div><strong>${st.playing}</strong><small>spielen gerade</small></div><div><strong>${st.lobby}</strong><small>in einer Lobby</small></div></div>
+        <ul class="onl-list">${rows}</ul><p class="hint tiny">Live, zählt alle offenen Apps (auch dich). Anonym: Es werden keine Namen übertragen.</p>`;
+    });
+  } else if (presStop) { presStop(); presStop = null; }
+  const g = S.game;
+  setPresence(g?.kind || cfg.game || 'song', !g ? 'menu' : g.phase === 'lobby' ? 'lobby' : g.phase === 'final' ? 'lobby' : 'game');
+}
 function render() {
   let html, key;
   if (busyMsg && !S.game) { key = 'busy'; html = `<section class="screen center-screen"><div class="dots"><i></i><i></i><i></i></div><p>${esc(busyMsg)}</p></section>`; }
@@ -1550,6 +1572,7 @@ function render() {
 function afterRender(changed) {
   const g = S.game;
   fixAppleLinks();
+  presenceUi();
   keepAwake(!!g && g.phase !== 'lobby');
   $$('.rcard.fresh .score strong').forEach(el => countUp(el));
   if (!g || !changed) return;
@@ -1914,6 +1937,9 @@ function showWhatsNew(force = false) {
 setTimeout(() => { if (!S.role) showWhatsNew(); }, 500);
 
 render();
+
+// Anonym mitzählen, wie viele gerade online sind (Einstellungen → Gerade online)
+if (window.mqtt) startPresence(); else window.addEventListener('load', startPresence, { once: true });
 
 // Nur nach einem Neuladen (z. B. Update) automatisch ins laufende Spiel zurück.
 // Wurde die App ganz geschlossen, startet sie auf der Startseite; dort gibt es „Letztes Spiel fortsetzen“.

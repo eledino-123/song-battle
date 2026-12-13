@@ -55,3 +55,6 @@
 
 ## Apple-Music-Links
 - `appleLink(s)` (app.js) gibt den direkten Link zurück, wenn bekannt (`s.url` von Apple oder Cache `appleCached`), sonst die Apple-Suche. `fixAppleLinks()` in `afterRender` löst Such-Links im Hintergrund auf (`appleUrl` in music.js, in app.js importiert als `resolveApple`: erst iTunes-Suche Titel+Artist, sonst song.link mit dem Deezer-Link) und ersetzt das href. Cache in localStorage `sb-amlinks`.
+
+## Gerade online (Einstellungen)
+- `js/presence.js`: eigene MQTT-Verbindung zum ersten Broker, retained `songbattle-eledino/v1/presence/<zufalls-id>` = `{t, g, s}` (s: menu|lobby|game), alle 45 s und bei Änderung; im Hintergrund/beim Schließen leer (löscht), sonst über das MQTT-Testament. `setPresence` wird in `afterRender` gesetzt, `watchPresence` zählt nur, solange die Einstellungen offen sind. Keine Namen.

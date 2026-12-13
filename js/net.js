@@ -14,7 +14,7 @@ const DEFAULT_BROKERS = [
   'wss://broker.hivemq.com:8884/mqtt',
   'wss://test.mosquitto.org:8081/mqtt',
 ];
-function brokers() {
+export function brokers() {
   // Für Tests/Eigenbetrieb: ?broker=ws://localhost:9001 (mehrere mit Komma getrennt)
   const b = new URLSearchParams(location.search).get('broker');
   return b ? b.split(',') : DEFAULT_BROKERS;
