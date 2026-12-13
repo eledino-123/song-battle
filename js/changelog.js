@@ -6,6 +6,14 @@
 
 export const CHANGELOG = [
   {
+    version: 26,
+    date: '2026-12-13',
+    title: 'Tasten-Duell: Verlassen-Knopf',
+    items: [
+      ['✕', 'Jederzeit raus', 'Während du Tasten spielst, ist oben rechts jetzt ein „Verlassen“-Knopf. Allein beendest du so einfach dein Spiel. Im Duell gewinnt dann dein Gegner automatisch, wie bei „Runde verlassen“. Die Musik stoppt sofort.'],
+    ],
+  },
+  {
     version: 25,
     date: '2026-12-13',
     title: 'Neu: Allein spielen 🎯',

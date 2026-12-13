@@ -630,7 +630,7 @@ export function initTiles(x) {
   function vPlay() {
     const g = S.game, s = g.t.prop.song;
     return `<section class="screen tplay">
-      <div class="thud"><div class="tsong">${cover(s)}<div><b>${esc(s.title)}</b><small>${esc(s.artist)}</small></div></div>
+      <div class="thud"><div class="trow"><div class="tsong">${cover(s)}<div><b>${esc(s.title)}</b><small>${esc(s.artist)}</small></div></div><button class="tquit" data-act="forfeit" aria-label="Spiel verlassen">✕ Verlassen</button></div>
         <div class="tscores"><span class="me">${esc(cfg.avatar)} Du <b id="tme">0</b></span><span id="topp"></span></div>
         <div class="tprog"><i id="tprog"></i></div></div>
       <canvas id="tcv" class="tcv"></canvas>

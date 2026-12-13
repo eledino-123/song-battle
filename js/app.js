@@ -665,7 +665,8 @@ function setConn(st) {
 function leave(keep = false) {
   try { S.net?.close(keep); } catch {}
   clearTimeout(H.timer); clearInterval(H.beat); clearInterval(guestPing);
-  player.stop();
+  player.stop(); deck.stop(); TL.reset();
+  document.body.classList.remove('tiles-on');
   Object.assign(S, { role: null, net: null, game: null, myPick: null, screen: 'home', conn: 'online' });
   H.picks.clear(); H.seen.clear();
   persist();

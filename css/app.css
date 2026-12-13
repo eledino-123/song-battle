@@ -679,3 +679,7 @@ body.tiles-on .connbar.on { z-index: 80; }
 .solo-score .stars i.on { color: var(--gold); text-shadow: 0 0 18px rgba(255,197,61,.6); animation: starpop .5s cubic-bezier(.3,1.6,.5,1) both; animation-delay: calc(var(--i) * .18s + .2s); }
 @keyframes starpop { from { transform: scale(0) rotate(-40deg); opacity: 0; } to { transform: none; opacity: 1; } }
 .solo-score .tstats { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 12px; margin: 8px 0 4px; font-weight: 700; }
+.trow { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+.trow .tsong { flex: 1; }
+.tquit { flex: none; padding: 8px 12px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255,255,255,.08); color: var(--text, #fff); font: 700 13px -apple-system, sans-serif; }
+.tquit:active { background: rgba(239,68,68,.35); }
