@@ -6,6 +6,14 @@
 
 export const CHANGELOG = [
   {
+    version: 30,
+    date: '2026-12-13',
+    title: 'Deutschrap: nur noch die besten Songs',
+    items: [
+      ['🔥', 'Top-Hits statt Zufall', 'Der Deutschrap-Modus spielt jetzt eine ausgewählte Liste mit über 100 der bekanntesten Deutschrap-Songs: z. B. „Neymar“, „Cherry Lady“, „Palmen aus Plastik“, „Roller“, „Chabos wissen wer der Babo ist“, „Baba aller Babas“, „Mein Block“, „Sommergewitter“ und „Easy“.'],
+    ],
+  },
+  {
     version: 29,
     date: '2026-12-13',
     title: 'Fixes: Timer, Deutschrap & Neustart',
