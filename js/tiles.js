@@ -4,12 +4,11 @@
 
 const COUNTDOWN_MS = 4000;
 const DIFF = {
-  easy: { gap: 0.42, travel: 1.9, k: 1.6, label: '🙂 Leicht' },
-  normal: { gap: 0.28, travel: 1.5, k: 1.2, label: '😎 Normal' },
-  hard: { gap: 0.19, travel: 1.15, k: 0.9, label: '🔥 Schwer' },
+  easy: { gap: 0.42, travel: 2.3, k: 1.6, label: '🙂 Leicht' },
+  normal: { gap: 0.28, travel: 1.85, k: 1.2, label: '😎 Normal' },
+  hard: { gap: 0.19, travel: 1.45, k: 0.9, label: '🔥 Schwer' },
 };
-const WIN = { perfect: 0.07, great: 0.13, good: 0.19 }; // Trefferfenster in Sekunden
-const PTS = { perfect: 100, great: 70, good: 40 };
+const HIT = 100; // Punkte pro getroffener Taste (+ Combo-Bonus)
 
 // kleiner, wiederholbarer Zufall (gleicher Song → gleiche Spuren)
 function rng(seed) {
@@ -59,8 +58,11 @@ export function makeChart(times, diff, seed, dur = 30, from = 1.6) {
   return filled.map(t => { lane = (lane + 1 + Math.floor(r() * 3)) % 4; return [Math.round(t * 1000), lane]; });
 }
 
+const norm = t => String(t || '').toLowerCase().replace(/\s*[([].*?[)\]]/g, '').replace(/\s+-\s+.*$/, '').replace(/[^\p{L}\p{N}]+/gu, '');
+const sameArtistLoose = (a, b) => { const x = norm(a), y = norm(b); return x === y || (y.length >= 3 && x.includes(y)); };
+
 export function initTiles(x) {
-  const { S, cfg, sync, toast, buzz, beep, esc, avatarEl, isHost, cover, decodeMono, preload, playSong, player, deck, rivalCard, appleLink, cleanSong, confetti } = x;
+  const { S, cfg, sync, toast, buzz, beep, esc, avatarEl, isHost, cover, decodeMono, searchSongs, preload, playSong, player, deck, rivalCard, appleLink, cleanSong, confetti } = x;
   const active = g => g.players.filter(p => !p.left);
   const off = () => S.role === 'guest' ? S.clock : 0;
   const pname = (g, id) => esc(g.players.find(p => p.id === id)?.name || '?');
@@ -106,30 +108,54 @@ export function initTiles(x) {
     const g = S.game;
     if (g.phase === 'tpick' && g.t.prop && active(g).every(p => g.t.ok.includes(p.id))) load();
   }
+  // Medley: weitere Lieder vom selben Artist (verschiedene Titel, mit Hörprobe)
+  async function medleySongs(song, n) {
+    if (n <= 0) return [];
+    const list = await searchSongs(song.artist, cfg.store).catch(() => []);
+    const seen = new Set([norm(song.title)]), out = [];
+    for (const s of list) {
+      if (out.length >= n) break;
+      if (!s.preview || !sameArtistLoose(s.artist, song.artist) || seen.has(norm(s.title))) continue;
+      seen.add(norm(s.title));
+      const c = cleanSong(s);
+      if (c) out.push(c);
+    }
+    return out;
+  }
   async function load() {
     const g = S.game;
     g.phase = 'tload';
     sync();
     const song = g.t.prop.song;
     const diff = g.settings.tDiff || 'normal';
-    const audio = await Promise.race([decodeMono(song.preview), new Promise(r => setTimeout(() => r(null), 8000))]);
-    if (S.game !== g || g.phase !== 'tload') return;
-    const pass = Math.min(31, audio?.duration || 30);
-    // Mehrere Durchgänge hintereinander (Apple gibt nur 30 s frei): jeder Durchgang wird dichter
-    const L = Math.max(1, Math.min(3, g.settings.tLen || 3));
+    const L = Math.max(1, Math.min(5, g.settings.tLen || 3));
+    const medley = (g.settings.tMode || 'medley') === 'medley';
     const order = ['easy', 'normal', 'hard'];
-    const notes = [];
-    for (let k = 0; k < L; k++) {
-      const dk = order[Math.min(2, order.indexOf(diff) + k)];
-      // ab dem 2. Durchgang geht es ohne Pause weiter
-      const part = makeChart(audio ? beatTimes(audio, dk) : [], dk, song.id + dk + k, pass, k ? 0.4 : 1.6);
-      part.forEach(([ms, lane]) => notes.push([ms + Math.round(k * pass * 1000), lane]));
-    }
-    const dur = pass * L;
+    // Liste der Abschnitte (je eine 30-s-Hörprobe)
+    let parts;
+    if (medley) {
+      const more = await Promise.race([medleySongs(song, L - 1), new Promise(r => setTimeout(() => r([]), 7000))]);
+      parts = [song, ...more];
+      while (parts.length < L) parts.push(song); // zu wenige Lieder gefunden → Hauptlied wiederholen
+      parts = parts.map((s, k) => ({ song: s, diff: s === song && k ? order[Math.min(2, order.indexOf(diff) + 1)] : diff }));
+    } else parts = Array.from({ length: L }, (_, k) => ({ song, diff: order[Math.min(2, order.indexOf(diff) + k)] }));
+    const audios = await Promise.all(parts.map(pt => Promise.race([decodeMono(pt.song.preview), new Promise(r => setTimeout(() => r(null), 9000))])));
+    if (S.game !== g || g.phase !== 'tload') return;
+    const notes = [], segs = [];
+    let at = 0;
+    parts.forEach((pt, k) => {
+      const audio = audios[k];
+      const d = Math.min(31, audio?.duration || 30);
+      // ab dem 2. Abschnitt geht es ohne Pause weiter
+      makeChart(audio ? beatTimes(audio, pt.diff) : [], pt.diff, pt.song.id + pt.diff + k, d, k ? 0.4 : 1.6)
+        .forEach(([ms, lane]) => notes.push([ms + Math.round(at * 1000), lane]));
+      segs.push({ song: { id: pt.song.id, title: pt.song.title, artist: pt.song.artist, art: pt.song.art, url: pt.song.url, preview: pt.song.preview }, start: at, dur: d });
+      at += d;
+    });
     const now = Date.now();
-    g.t.chart = { notes, dur, pass, passes: L, diff, real: !!audio };
+    g.t.chart = { notes, dur: at, segs, medley, diff, real: audios.some(Boolean) };
     g.t.startsAt = now + COUNTDOWN_MS;
-    g.t.endsAt = now + COUNTDOWN_MS + dur * 1000;
+    g.t.endsAt = now + COUNTDOWN_MS + at * 1000;
     g.t.live = {};
     g.phase = 'tplay';
     sync();
@@ -193,49 +219,56 @@ export function initTiles(x) {
   function songTime() {
     const g = S.game;
     const wall = (Date.now() - (g.t.startsAt + off())) / 1000;
-    const P = g.t.chart.pass || g.t.chart.dur;
-    const raw = deck.url === g.t.prop.song.preview ? deck.pos() : -1;
-    const pos = raw >= 0 ? raw + Math.max(0, Math.floor(wall / P)) * P : -1;
+    const seg = segAt(g, wall);
+    const raw = seg && deck.url === seg.song.preview ? deck.pos() : -1;
+    const pos = raw >= 0 ? raw + seg.start : -1;
     // Audio-Position ist genauer; nur nehmen, wenn sie plausibel zur Uhr passt
     return pos >= 0 && Math.abs(pos - wall) < 0.6 ? pos : wall;
   }
+  const segs = g => g.t.chart.segs || [{ song: g.t.prop.song, start: 0, dur: g.t.chart.dur }];
+  const segAt = (g, t) => { const l = segs(g); let i = 0; while (i < l.length - 1 && t >= l[i + 1].start) i++; return l[i]; };
   function begin(g) {
     const notes = g.t.chart.notes.map(([ms, lane]) => ({ t: ms / 1000, lane, hit: null }));
     play = {
       key: g.code + g.round, notes, s: 0, combo: 0, max: 0, hits: 0, miss: 0, wrong: 0, pts: 0, fx: [], lane: [0, 0, 0, 0], sent: 0, fin: false, music: false,
-      acc() { return notes.length ? Math.round(this.pts / (notes.length * PTS.perfect) * 1000) / 10 : 0; },
+      acc() { return notes.length ? Math.round(this.hits / notes.length * 1000) / 10 : 0; },
     };
-    preload(g.t.prop.song.preview);
+    segs(g).forEach(sg => preload(sg.song.preview));
     player.stop();
   }
   function judge(text, cls) { play.fx.push({ text, cls, at: performance.now() }); if (play.fx.length > 4) play.fx.shift(); }
-  function tap(lane) {
+  // Getippt wird direkt auf die Taste, egal wo sie gerade ist (keine Linie)
+  let geo = null; // aktuelle Maße der Leinwand
+  function tap(lane, y) {
     const g = S.game;
-    if (!play || g.phase !== 'tplay') return;
+    if (!play || g.phase !== 'tplay' || !geo) return;
     const t = songTime();
     if (t < -0.2) return;
     play.lane[lane] = performance.now();
-    let best = null;
+    const tol = Math.max(18, geo.th * 0.25);
+    let best = null, bestD = 1e9;
     for (const n of play.notes) {
-      if (n.hit || n.lane !== lane) continue;
       const dt = n.t - t;
-      if (dt > 0.35) break;
-      if (Math.abs(dt) <= WIN.good && (!best || Math.abs(dt) < Math.abs(best.t - t))) best = n;
+      if (dt > geo.travel * 1.2) break;
+      if (n.hit || n.lane !== lane) continue;
+      const bottom = geo.H * (1 - dt / geo.travel), top = bottom - geo.th;
+      if (y < top - tol || y > bottom + tol) continue;
+      const d = Math.abs(y - (top + bottom) / 2);
+      if (d < bestD) { best = n; bestD = d; }
     }
     if (!best) {
       play.wrong++; play.combo = 0; play.s = Math.max(0, play.s - 20);
-      judge('DANEBEN', 'bad');
+      judge('DANEBEN −20', 'bad');
       if (!cfg.mute) beep([[180, 0, .08]], .1);
       return;
     }
-    const dt = Math.abs(best.t - t);
-    const kind = dt <= WIN.perfect ? 'perfect' : dt <= WIN.great ? 'great' : 'good';
-    best.hit = kind;
+    best.hit = 'ok';
+    best.at = t;
     play.combo++; play.max = Math.max(play.max, play.combo); play.hits++;
-    play.pts += PTS[kind];
-    play.s += PTS[kind] + 2 * Math.min(play.combo, 50);
-    judge(kind === 'perfect' ? 'PERFEKT' : kind === 'great' ? 'SUPER' : 'GUT', kind);
-    if (play.combo && play.combo % 25 === 0) { judge(`${play.combo} COMBO! 🔥`, 'combo'); buzz([20, 30, 20]); }
+    const pts = HIT + 2 * Math.min(play.combo, 50);
+    play.s += pts;
+    judge('+' + pts, play.combo >= 10 ? 'perfect' : 'great');
+    if (play.combo % 25 === 0) { judge(`${play.combo} COMBO! 🔥`, 'combo'); buzz([20, 30, 20]); }
   }
 
   let raf = 0, cv = null, ctx2 = null;
@@ -245,17 +278,22 @@ export function initTiles(x) {
     if (!play || !g || g.phase !== 'tplay' || !cv?.isConnected) return;
     const t = songTime();
     // Musik genau zum Start (bei Verspätung an der richtigen Stelle einsteigen)
-    const P = g.t.chart.pass || g.t.chart.dur;
-    const k = Math.floor(Math.max(0, t) / P);
-    if (t >= -0.05 && k < (g.t.chart.passes || 1) && play.pass !== k) {
+    const l = segs(g), seg = segAt(g, Math.max(0, t)), k = l.indexOf(seg);
+    if (t >= -0.05 && t < g.t.chart.dur && play.pass !== k) {
       const first = play.pass === undefined;
       play.pass = k; play.music = true;
-      playSong(g.t.prop.song, first ? 0 : 120, Math.max(0, t - k * P));
-      if (k > 0) { judge(`⚡ DURCHGANG ${k + 1}/${g.t.chart.passes}`, 'combo'); if (!cfg.mute) beep([[523, 0, .08], [784, .1, .12]], .1); }
+      playSong(seg.song, first ? 0 : 250, Math.max(0, t - seg.start));
+      if (k > 0) {
+        judge(g.t.chart.medley && seg.song.preview !== l[k - 1].song.preview ? `🎵 ${seg.song.title}` : `⚡ DURCHGANG ${k + 1}/${l.length}`, 'combo');
+        if (!cfg.mute) beep([[523, 0, .08], [784, .1, .12]], .1);
+        const hs = document.querySelector('.tsong');
+        if (hs) hs.innerHTML = `${cover(seg.song)}<div><b>${esc(seg.song.title)}</b><small>${esc(seg.song.artist)} · ${k + 1}/${l.length}</small></div>`;
+      }
     }
-    // verpasste Tasten
+    // verpasste Tasten: unten aus dem Bild gerutscht
+    const gone = geo ? geo.travel * (geo.th / geo.H) + 0.05 : 0.3;
     for (const n of play.notes) {
-      if (n.t > t - WIN.good) break;
+      if (n.t > t - gone) break;
       if (!n.hit) { n.hit = 'miss'; play.miss++; play.combo = 0; judge('VERPASST', 'bad'); }
     }
     draw(g, t);
@@ -277,31 +315,30 @@ export function initTiles(x) {
     const c = ctx2;
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.clearRect(0, 0, W, H);
-    const lw = W / 4, hitY = H * 0.84, travel = (DIFF[g.t.chart.diff] || DIFF.normal).travel, th = Math.min(H * 0.15, lw * 1.35);
+    const lw = W / 4, travel = (DIFF[g.t.chart.diff] || DIFF.normal).travel, th = Math.min(H * 0.17, lw * 1.45);
+    geo = { W, H, th, travel };
     const nowP = performance.now();
     for (let i = 0; i < 4; i++) {
       c.fillStyle = i % 2 ? 'rgba(255,255,255,.035)' : 'rgba(255,255,255,.065)';
       c.fillRect(i * lw, 0, lw, H);
       const fl = Math.max(0, 1 - (nowP - play.lane[i]) / 220);
-      if (fl > 0) { const gr = c.createLinearGradient(0, hitY - H * 0.5, 0, hitY); gr.addColorStop(0, 'rgba(34,211,238,0)'); gr.addColorStop(1, `rgba(34,211,238,${0.35 * fl})`); c.fillStyle = gr; c.fillRect(i * lw, hitY - H * 0.5, lw, H * 0.5); }
+      if (fl > 0) { c.fillStyle = `rgba(34,211,238,${0.12 * fl})`; c.fillRect(i * lw, 0, lw, H); }
     }
-    // Trefferlinie
-    c.fillStyle = 'rgba(255,255,255,.75)';
-    c.fillRect(0, hitY - 1, W, 2);
-    c.shadowColor = '#ff2d78'; c.shadowBlur = 16; c.fillRect(0, hitY - 1, W, 2); c.shadowBlur = 0;
     // Tasten
     for (const n of play.notes) {
       const dt = n.t - t;
-      if (dt > travel * 1.15) break;
-      if (dt < -0.6) continue;
-      const y = hitY - (dt / travel) * hitY;
+      if (dt > travel * 1.2) break;
+      if (dt < -travel * 0.5) continue;
+      const y = H * (1 - dt / travel); // Unterkante der Taste
       const x0 = n.lane * lw + 4, w = lw - 8;
       if (n.hit && n.hit !== 'miss') {
-        const k = Math.min(1, (t - n.t + 0.05) / 0.3);
+        // getroffen: kurz aufleuchten und verschwinden (an der Stelle, wo sie getippt wurde)
+        const k = Math.min(1, (t - n.at) / 0.25);
         if (k >= 1) continue;
+        const yh = H * (1 - (n.t - n.at) / travel);
         c.globalAlpha = 1 - k;
-        c.fillStyle = n.hit === 'perfect' ? '#ffc53d' : '#22d3ee';
-        rr(c, x0 - k * 6, hitY - th / 2 - k * 6, w + k * 12, th * 0.5 + k * 12, 12); c.fill();
+        c.fillStyle = '#ffc53d';
+        rr(c, x0 - k * 8, yh - th - k * 8, w + k * 16, th + k * 16, 12); c.fill();
         c.globalAlpha = 1;
         continue;
       }
@@ -319,7 +356,7 @@ export function initTiles(x) {
       c.font = `900 ${Math.round(W * 0.28)}px ui-rounded, -apple-system, sans-serif`;
       c.fillText(String(Math.ceil(-t)), W / 2, H * 0.42);
       c.font = `800 18px -apple-system, sans-serif`;
-      c.fillText('Tippe die Tasten, wenn sie die Linie erreichen', W / 2, H * 0.58);
+      c.fillText('Tipp jede Taste an, bevor sie unten rausfällt', W / 2, H * 0.58);
     }
     // Bewertung + Combo
     c.textAlign = 'center'; c.textBaseline = 'middle';
@@ -328,7 +365,7 @@ export function initTiles(x) {
       const k = (nowP - f.at) / 600;
       if (k < 1) {
         c.globalAlpha = 1 - k * k;
-        c.fillStyle = { perfect: '#ffc53d', great: '#22d3ee', good: '#a7f3d0', bad: '#f87171', combo: '#fff' }[f.cls] || '#fff';
+        c.fillStyle = { perfect: '#ffc53d', great: '#22d3ee', bad: '#f87171', combo: '#fff' }[f.cls] || '#fff';
         c.font = `900 ${Math.round(Math.min(44, W * 0.11) * (1.15 - k * 0.15))}px ui-rounded, -apple-system, sans-serif`;
         c.fillText(f.text, W / 2, H * 0.3);
         c.globalAlpha = 1;
@@ -355,7 +392,7 @@ export function initTiles(x) {
     cv.addEventListener('pointerdown', e => {
       e.preventDefault();
       const r = cv.getBoundingClientRect();
-      tap(Math.max(0, Math.min(3, Math.floor((e.clientX - r.left) / r.width * 4))));
+      tap(Math.max(0, Math.min(3, Math.floor((e.clientX - r.left) / r.width * 4))), e.clientY - r.top);
     });
     hud(g);
     if (!raf) raf = requestAnimationFrame(loop);
@@ -374,7 +411,7 @@ export function initTiles(x) {
   }
   function resume() {
     const g = S.game;
-    if (g?.kind === 'tiles' && g.phase === 'tplay' && play && !cfg.mute) { const t = songTime(), P = g.t.chart.pass || g.t.chart.dur; if (t > 0 && t < g.t.chart.dur) playSong(g.t.prop.song, 200, t % P); }
+    if (g?.kind === 'tiles' && g.phase === 'tplay' && play && !cfg.mute) { const t = songTime(); if (t > 0 && t < g.t.chart.dur) { const sg = segAt(g, t); playSong(sg.song, 200, t - sg.start); } }
   }
 
   /* ---------- Ansichten ---------- */
@@ -416,7 +453,8 @@ export function initTiles(x) {
     return `<section class="screen reveal tresult">
       <div class="themehead small"><div class="th-top"><span class="rbadge">Lied ${g.round}</span><span class="jbadge">🎹 Tasten-Duell</span></div>
         <div class="th-title"><span>${win.length === 1 ? '🏆' : '🤝'}</span>${win.length === 1 ? `${pname(g, win[0].id)} gewinnt!` : win.length ? 'Unentschieden!' : 'Keiner hat getroffen'}</div></div>
-      <div class="card"><div class="song big">${cover(s, 'lg')}<div class="meta"><b>${esc(s.title)}</b><span>${esc(s.artist)}</span></div></div></div>
+      <div class="card"><div class="song big">${cover(s, 'lg')}<div class="meta"><b>${esc(s.title)}</b><span>${esc(s.artist)}</span></div></div>
+        ${t.chart?.medley && new Set(t.chart.segs.map(sg => sg.song.preview)).size > 1 ? `<p class="hint tmed">🎶 Medley: ${t.chart.segs.map(sg => esc(sg.song.title)).join(' → ')}</p>` : ''}</div>
       <div class="tvs">${t.rows.map((r, i) => { const p = g.players.find(q => q.id === r.id) || { avatar: '❓', name: '?' }; return `<div class="tv ${r.win ? 'win' : ''}" style="--i:${i}">
         <div class="tvh">${avatarEl(p)}<b>${esc(p.name)}</b>${r.win ? '<span>🏆</span>' : ''}</div>
         <strong class="count">${r.s}</strong>
@@ -459,15 +497,16 @@ export function initTiles(x) {
 
   function lobbySettings(g) {
     const s = g.settings;
-    const len = s.tLen || 3;
+    const len = s.tLen || 3, mode = s.tMode || 'medley';
     return `<p class="lbl">Länge</p>
-      <div class="seg" data-set="tLen">${[[1, '30 s'], [2, '1 Min.'], [3, '1,5 Min.']].map(([v, l]) => `<button data-v="${v}" class="${len === v ? 'on' : ''}">${l}</button>`).join('')}</div>
-      <p class="hint">Apple gibt pro Lied nur 30 Sekunden frei. Für längere Duelle läuft das Stück mehrmals hintereinander, jeder Durchgang mit mehr Tasten.</p>
+      <div class="seg" data-set="tLen">${[[1, '30 s'], [2, '1 Min.'], [3, '1,5 Min.'], [5, '2,5 Min.']].map(([v, l]) => `<button data-v="${v}" class="${len === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+      ${len > 1 ? `<div class="seg" data-set="tMode">${[['medley', '🎶 Medley'], ['loop', '🔁 Gleiches Lied']].map(([v, l]) => `<button data-v="${v}" class="${mode === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <p class="hint">${mode === 'medley' ? 'Medley: Nach eurem Lied kommen weitere Hits vom selben Artist, alle 30 Sekunden ein neues Lied.' : 'Euer Lied läuft mehrmals hintereinander, jeder Durchgang mit mehr Tasten.'} Apple gibt pro Lied nur 30 Sekunden frei, so wird das Duell trotzdem länger.</p>` : ''}
       <p class="lbl">Schwierigkeit</p>
       <div class="seg" data-set="tDiff">${Object.entries(DIFF).map(([k, d]) => `<button data-v="${k}" class="${(s.tDiff || 'normal') === k ? 'on' : ''}">${d.label}</button>`).join('')}</div>
       <p class="hint">Ihr wählt zusammen ein Lied aus Apple Music. Einer schlägt vor, der andere spielt mit oder schlägt ein anderes vor. Dann spielt ihr gleichzeitig dieselben Tasten: wer mehr Punkte holt, gewinnt das Lied.</p>`;
   }
-  const lobbyHint = g => `🎹 Tasten-Duell · ${(DIFF[g.settings.tDiff] || DIFF.normal).label} · ${['', '30 s', '1 Min.', '1,5 Min.'][g.settings.tLen || 3]} · Lied selbst wählen`;
+  const lobbyHint = g => `🎹 Tasten-Duell · ${(DIFF[g.settings.tDiff] || DIFF.normal).label} · ${({ 1: '30 s', 2: '1 Min.', 3: '1,5 Min.', 5: '2,5 Min.' })[g.settings.tLen || 3] || ''}${(g.settings.tLen || 3) > 1 ? ((g.settings.tMode || 'medley') === 'medley' ? ' Medley' : ' (Wiederholung)') : ''} · Lied selbst wählen`;
 
   return { start, message, tick, view, key, patch, after, propose: myPropose, accept: myAccept, next, end, resume, lobbySettings, lobbyHint, reset: () => { play = null; } };
 }

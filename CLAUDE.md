@@ -37,4 +37,6 @@
 - `g.kind` = `tiles`, `js/tiles.js` (`initTiles(ctx)`). Phasen: lobby → tpick → tload → tplay → tresult → … → final.
 - tpick: `{t:"tprop",song}` schlägt ein Lied vor, `{t:"tok"}` nimmt es an. Gestartet wird, wenn alle angenommen haben.
 - Der Host baut die Tasten: `decodeMono` aus music.js, dann `beatTimes` (Lautstärke-Anstiege) und `makeChart`. Das Ergebnis steht in `g.t.chart.notes` ([ms, Spur]). Geht das Dekodieren nicht, gibt es einen gleichmäßigen Takt.
+- Abschnitte: `g.t.chart.segs` ([{song,start,dur}]), `settings.tLen` (1–5 × 30 s) und `settings.tMode` (`medley` = weitere Lieder vom selben Artist, `loop` = gleiches Lied, jedes Mal dichter). Volle Lieder gibt es nicht: Apple und Deezer liefern nur 30-s-Hörproben, YouTube ist ungeeignet (keine Audio-Analyse, Werbung bricht den Takt, Suche braucht API-Key).
+- Getippt wird direkt auf die Taste (Treffer über Spur + y-Position), ohne Linie. Verpasst = unten aus dem Bild.
 - Gespielt wird lokal auf einem Canvas, ab `g.t.startsAt`. Die Clients schicken `{t:"tscore",…}` etwa alle 0,7 s und am Ende `fin:true`. Rangfolge: Liedsiege, dann Punkte.

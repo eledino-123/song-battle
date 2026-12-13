@@ -6,6 +6,15 @@
 
 export const CHANGELOG = [
   {
+    version: 23,
+    date: '2026-12-13',
+    title: 'Tasten-Duell: ohne Linie & Medley',
+    items: [
+      ['👆', 'Tippen, wo die Taste ist', 'Die Linie ist weg. Tipp jede Taste direkt an, egal ob sie oben, in der Mitte oder unten ist, bevor sie unten rausfällt. Jede Taste gibt 100 Punkte plus Combo-Bonus. Daneben tippen kostet 20.'],
+      ['🎶', 'Medley bis 2,5 Minuten', 'Nach eurem Lied kommen automatisch weitere Hits vom selben Artist, alle 30 Sekunden ein neues. Alternativ läuft euer Lied mehrmals mit immer mehr Tasten. Länge in der Lobby: 30 s bis 2,5 Min.'],
+    ],
+  },
+  {
     version: 22,
     date: '2026-12-12',
     title: 'Klassiker-Modus & längere Tasten-Duelle',
