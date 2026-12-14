@@ -694,3 +694,10 @@ body.tiles-on .connbar.on { z-index: 80; }
 .onl-list { list-style: none; margin: 0 0 6px; padding: 0; }
 .onl-list li { display: flex; justify-content: space-between; padding: 7px 2px; border-bottom: 1px solid var(--line); }
 .onl-list li:last-child { border-bottom: 0; }
+
+/* Song Battle: wer hat abgegeben + Jackpot-Countdown */
+.pstatus { margin: 2px 0 0; }
+.pst-hint { margin: 10px 0 0; }
+.jp-bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,.12); overflow: hidden; margin: 10px auto 0; width: min(260px, 80%); align-self: center; }
+.jp-bar i { display: block; height: 100%; width: 100%; background: var(--grad); transform-origin: left; animation: jpbar linear forwards; }
+@keyframes jpbar { from { transform: scaleX(1); } to { transform: scaleX(0); } }

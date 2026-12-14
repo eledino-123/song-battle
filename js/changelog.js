@@ -6,6 +6,16 @@
 
 export const CHANGELOG = [
   {
+    version: 34,
+    date: '2026-12-14',
+    title: 'Wer hat abgegeben? & Rap aus Frankreich und Holland',
+    items: [
+      ['✅', 'Abgabe-Anzeige', 'Im Song Battle siehst du jetzt oben, wer seinen Song schon abgegeben hat (✓) und wer noch sucht (…), genau wie bei „Errate den Song“. Perfekt, um den 🕵️ Spion-Joker im richtigen Moment zu nutzen.'],
+      ['🎰', 'Mehr Zeit nach dem Jackpot', 'Nach dem Jackpot-Thema bleiben jetzt 10 Sekunden mit Countdown-Balken, bevor die Runde startet. So kannst du noch den 🎰 Neues-Thema-Joker ziehen. Der Host kann weiterhin sofort starten.'],
+      ['🔥', 'Rap-Modus mit 🇫🇷 & 🇳🇱', 'Bei „Errate den Song“ heißt Deutschrap jetzt 🔥 Rap: dazu kommen französische Rapper (Jul, DTF, MMZ, Gims, Ninho, PNL, Niska, SCH …) und niederländische (3robi, Rockywhereyoubeen, Boef, Lijpe, Frenna, Josylvio …). Wähl 🌍 Mix, 🇩🇪, 🇫🇷 oder 🇳🇱.'],
+    ],
+  },
+  {
     version: 33,
     date: '2026-12-13',
     title: 'Neu: Wer ist gerade online?',

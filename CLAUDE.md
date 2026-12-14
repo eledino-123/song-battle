@@ -46,6 +46,9 @@
 - Solo zählt nicht für die Saison (`seasonTrack` bricht ab), keine Reaktionsleiste, kein Sieg (`r.win=false`).
 - Tasten-Duell: Rekorde in localStorage `sb-tbest` (Schlüssel Lied|Schwierigkeit|Länge|Modus), `g.t.rec = {prev,isNew}`, HUD zeigt den Rekord, Ergebnis mit Sternen (65/85/97 %).
 - Quiz `qSource` `drap` = Deutschrap: zuerst kuratierte Hitliste `C_DRAP` ([Titel, Artist], wie Klassiker), nur falls zu wenige gefunden: Reserve `DRAP` (Top-Artists, je einer der 5 bekanntesten Treffer); Artist muss genau passen (`exactArtist`, z. B. Capo ≠ Capo Plaza).
+- Quiz `drap` heißt in der UI „🔥 Rap“; Einstellung `rapLand` (all|de|fr|nl, Standard all). Mix: 50 % DE, 30 % FR, 20 % NL (`landSplit`). Pro Land `RAP_LANDS[land] = [Hitliste, Artist-Reserve]` (C_DRAP/DRAP, C_FRAP/FRAP, C_NLRAP/NLRAP); bei FR/NL nur ~60 % aus der (kleinen) Hitliste, Rest Top-Songs der Artists; fehlt etwas, wird mit Deutschrap aufgefüllt. `ALIAS` für andere Schreibweisen (Gims = Maître Gims).
+- Song Battle Auswahl: `pickStatus(g)` (id `pstat`, Chips wie Quiz `.qstatus`) zeigt allen, wer abgegeben hat; wird im Same-Key-Render neben `doneBar` aktualisiert.
+- Jackpot (Zufallsthema): Runde startet `JP_WAIT` (10 s) nach dem letzten Walzenstopp, mit Balken `.jp-bar`, damit man noch den 🎰-Joker ziehen kann.
 - Deutschrap: keine Rapperinnen (`FEMALE` in quiz.js, auch als Feature im Artist/Titel ausgeschlossen).
 
 ## Uhr & Wiederherstellen

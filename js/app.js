@@ -94,7 +94,8 @@ const persist = () => {
     localStorage.setItem(LKEY, data);
   } catch {}
 };
-const SLOT_STOPS = [1700, 2400, 3100]; // wann die drei Walzen der Themen-Maschine stehen bleiben (ms)
+const SLOT_STOPS = [1700, 2400, 3100];
+const JP_WAIT = 10000; // so lange nach dem Jackpot, bevor die Runde startet (Zeit für den Neues-Thema-Joker) // wann die drei Walzen der Themen-Maschine stehen bleiben (ms)
 const LISTEN_MS = 10000;   // so lange läuft jeder Song in der Hörrunde
 const XFADE_MS = 2200;    // Überblendung zwischen zwei Songs (wenn „Übergang“ an ist)
 const OFFLINE_AFTER = 45000; // so lange ohne Lebenszeichen gilt ein Spieler als offline
@@ -115,7 +116,7 @@ function newGame(code) {
   return {
     code, phase: 'lobby', hostId: cfg.id, kind: GAMES.includes(cfg.game) ? cfg.game : 'song',
     players: [{ id: cfg.id, name: cfg.name, avatar: cfg.avatar, acc: myAcc()?.u || null, score: 0, wins: 0, online: true, picked: false, last: 0 }],
-    settings: { rounds: cfg.rounds, time: cfg.time, themeMode: cfg.themeMode, pack: cfg.pack || 'rap', mode: cfg.mode, target: cfg.target, aTheme: cfg.aTheme || 'random', budget: cfg.budget || 20, slots: cfg.slots || 3, bidTime: cfg.bidTime || 10, qSource: cfg.qSource || 'players', qRounds: cfg.qRounds || 2, qSongs: cfg.qSongs || 10, qTime: cfg.qTime || 20, tDiff: cfg.tDiff || 'normal', tLen: cfg.tLen || 3, tMode: cfg.tMode || 'medley', vote: cfg.vote !== false, jokers: !!cfg.jokers, teams: !!cfg.teams },
+    settings: { rounds: cfg.rounds, time: cfg.time, themeMode: cfg.themeMode, pack: cfg.pack || 'rap', mode: cfg.mode, target: cfg.target, aTheme: cfg.aTheme || 'random', budget: cfg.budget || 20, slots: cfg.slots || 3, bidTime: cfg.bidTime || 10, qSource: cfg.qSource || 'players', rapLand: cfg.rapLand || 'all', qRounds: cfg.qRounds || 2, qSongs: cfg.qSongs || 10, qTime: cfg.qTime || 20, tDiff: cfg.tDiff || 'normal', tLen: cfg.tLen || 3, tMode: cfg.tMode || 'medley', vote: cfg.vote !== false, jokers: !!cfg.jokers, teams: !!cfg.teams },
     jury: cfg.apiKey ? 'ki' : 'app',
     round: 0, theme: null, usedThemes: [], suggestions: [],
     results: [], revealIdx: 0, history: [], endsAt: 0, ts: Date.now(),
@@ -301,7 +302,7 @@ function hostSpin() {
 function hostJackpotTimer() {
   const g = S.game;
   clearTimeout(H.timer);
-  const wait = Math.max(0, g.slot.at + SLOT_STOPS[2] + 3200 - Date.now());
+  const wait = Math.max(0, g.slot.at + SLOT_STOPS[2] + JP_WAIT - Date.now());
   const id = g.slot.id;
   H.timer = setTimeout(() => { if (S.game?.phase === 'theme' && S.game.slot?.id === id) hostStartRound(S.game.suggestions[0].t); }, wait);
 }
@@ -1039,7 +1040,8 @@ function slotHtml(g) {
   <div class="jackpot" style="--d:${done + 150}ms">
     <div class="jp-flash">🎰 JACKPOT! 🎰</div>
     <div class="jp-theme"><span>${esc(g.suggestions[0].e)}</span>${esc(g.suggestions[0].t)}${g.suggestions[0].d ? `<small>${esc(g.suggestions[0].d)}</small>` : ''}</div>
-    <p class="hint center">Gleich geht's los…</p>
+    <div class="jp-bar"><i style="animation-duration:${Math.max(0, SLOT_STOPS[2] + JP_WAIT - el)}ms;animation-delay:0ms"></i></div>
+    <p class="hint center">Gleich geht's los…${g.settings.jokers && !(me()?.jk || []).includes('reroll') ? '<br><small>Thema gefällt dir nicht? Jetzt noch den 🎰 Neues-Thema-Joker nehmen!</small>' : ''}</p>
     ${host ? `<button class="btn primary" data-act="jackpotgo">▶ Sofort starten</button>` : ''}
   </div>` : `
   <div class="themes">
@@ -1125,6 +1127,7 @@ function vPick() {
     <section class="screen pick">
       ${themeHeader(g)}
       ${g.theme.d ? `<p class="tdesc">ℹ️ ${esc(g.theme.d)}</p>` : ''}
+      <div id="pstat">${pickStatus(g)}</div>
       ${spyCard(g)}${jokerBar(g, 'pick')}
       <div class="card chosen">
         <p class="lbl">Deine Wahl</p>
@@ -1138,6 +1141,7 @@ function vPick() {
   <section class="screen pick">
     ${themeHeader(g)}
     ${g.theme.d ? `<p class="tdesc">ℹ️ ${esc(g.theme.d)}</p>` : ''}
+    <div id="pstat">${pickStatus(g)}</div>
     <div class="search">
       <input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="Song oder Artist suchen…" value="${esc(S.query)}">
     </div>
@@ -1181,6 +1185,12 @@ function themeHeader(g) {
   </div>`;
 }
 
+// Wer hat schon abgegeben? (wie bei „Errate den Song“)
+function pickStatus(g) {
+  const act = g.players.filter(p => !p.left);
+  return `<div class="qstatus pstatus">${act.map(p => `<span class="qs ${p.picked ? 'ok' : ''}" title="${esc(p.name)}">${esc(p.avatar)}<i>${p.picked ? '✓' : '…'}</i></span>`).join('')}</div>
+    <p class="hint center tiny pst-hint">${act.filter(p => p.picked).length}/${act.length} abgegeben${act.some(p => p.picked && p.id !== cfg.id) && g.settings.jokers && !(me()?.jk || []).includes('spy') ? ' · 🕵️ Spion-Joker möglich' : ''}</p>`;
+}
 function doneBar(g) {
   const n = g.players.filter(p => p.picked).length;
   const act = g.players.filter(p => !p.left);
@@ -1531,6 +1541,7 @@ function render() {
     // Suche nicht neu aufbauen, sonst verliert das Eingabefeld den Fokus
     if (key === lastKey && g.phase === 'pick' && key.endsWith('search')) {
       $('#donebar').innerHTML = doneBar(g);
+      const ps = $('#pstat'); if (ps) ps.innerHTML = pickStatus(g);
       return;
     }
     html = ({ lobby: vLobby, theme: vTheme, pick: vPick, listen: vListen, vote: vVote, judging: vJudging, reveal: vReveal, final: vFinal })[g.phase]?.() || vJudging();
