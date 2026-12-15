@@ -6,6 +6,18 @@
 
 export const CHANGELOG = [
   {
+    version: 35,
+    date: '2026-12-15',
+    title: 'Neue App: HelpCam 📸',
+    app: { name: 'HelpCam', url: 'https://eledino-123.github.io/helpcam/', icon: 'icons/helpcam.png', tagline: 'Die Kamera, die dein bestes Foto findet', button: '📸 HelpCam ausprobieren' },
+    items: [
+      ['✨', 'Findet dein bestes Foto', 'Tippe auf ✦, halte kurz still – HelpCam scannt die Szene und markiert den schönsten Bildausschnitt mit einem gelben Rahmen.'],
+      ['👉', 'Zeigt dir, wie du das Handy hältst', '„Bewege dein Handy nach rechts“ – bis das Motiv perfekt in der Mitte ist. Dann zoomt die App selbst rein und gibt dir einen Profi-Tipp zum Licht.'],
+      ['🎨', 'Looks, Rahmen & Galerie', '10 Looks, Effekte und Polaroid-Rahmen. In der Galerie siehst du „Was ich sehe / was ich aufnehme“ – perfekt für Insta.'],
+      ['📲', 'Auf den Home-Bildschirm', 'Öffne HelpCam mit dem Knopf unten und füge sie wie Song Battle über Teilen → „Zum Home-Bildschirm“ hinzu.'],
+    ],
+  },
+  {
     version: 34,
     date: '2026-12-14',
     title: 'Wer hat abgegeben? & Rap aus Frankreich und Holland',

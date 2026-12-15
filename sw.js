@@ -5,7 +5,7 @@ const SHELL = `songbattle-${VERSION}`;
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/accounts.js', 'js/fx.js', 'js/auction.js', 'js/auction-themes.js', 'js/quiz.js', 'js/season.js', 'js/tiles.js', 'js/changelog.js', 'js/themes.js', 'js/music.js', 'js/judge.js', 'js/net.js', 'js/presence.js',
-  'vendor/mqtt.min.js', 'icons/icon.svg', 'icons/icon-192.png', 'icons/apple-touch-icon.png',
+  'vendor/mqtt.min.js', 'icons/icon.svg', 'icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/helpcam.png',
 ];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));

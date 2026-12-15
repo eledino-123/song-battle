@@ -1924,8 +1924,11 @@ function showWhatsNew(force = false) {
     title = 'Was ist neu';
     sub = force ? 'Die letzten Updates' : news.length > 1 ? `${news.length} Updates seit deinem letzten Besuch` : news[0].title;
     const fmt = d => new Date(d + 'T12:00').toLocaleDateString('de-AT', { day: 'numeric', month: 'long' });
-    groups = news.map(c => ({ head: news.length > 1 || force ? `<div class="news-head"><b>Update ${c.version}</b><span>${esc(c.title)}</span><small>${esc(fmt(c.date))}</small></div>` : '', items: c.items }));
+    groups = news.map(c => ({ head: news.length > 1 || force ? `<div class="news-head"><b>Update ${c.version}</b><span>${esc(c.title)}</span><small>${esc(fmt(c.date))}</small></div>` : '', items: c.items, app: c.app }));
   }
+  // Neue App vorstellen: Karte + Knopf, der direkt zur App führt
+  const app = (groups.find(g => g.app) || {}).app;
+  const appCard = a => `<a class="news-app" href="${esc(a.url)}" target="_blank" rel="noopener"><img src="${esc(a.icon)}" alt=""><div><b>${esc(a.name)}</b><small>${esc(a.tagline)}</small></div><span>Öffnen</span></a>`;
   let n = 0; const st = () => Math.min(n++, 10);
   const root = document.createElement('div');
   root.className = 'news-root';
@@ -1933,12 +1936,15 @@ function showWhatsNew(force = false) {
       <div class="news-badge">✨</div>
       <h2>${esc(title)}</h2><p class="hint">${esc(sub)}</p>
       <div class="news-list">${groups.map(g => (g.head ? g.head.replace('class="news-head"', `class="news-head" style="--i:${st()}"`) : '') +
+        (g.app ? appCard(g.app).replace('class="news-app"', `class="news-app" style="--i:${st()}"`) : '') +
         g.items.map(([ic, h, txt]) => `<div class="news-item" style="--i:${st()}"><span>${ic}</span><div><b>${esc(h)}</b><p>${esc(txt)}</p></div></div>`).join('')).join('')}</div>
-      <button class="btn primary big" data-ok>Los geht’s</button>
+      ${app ? `<a class="btn big news-go" href="${esc(app.url)}" target="_blank" rel="noopener">${esc(app.button)}</a>` : ''}
+      <button class="btn ${app ? '' : 'primary'} big" data-ok>${app ? 'Später' : 'Los geht’s'}</button>
     </div>`;
   document.body.appendChild(root);
   requestAnimationFrame(() => root.classList.add('open'));
   const close = e => {
+    if (e.target.closest('a[target]')) { markSeen(); return; } // Link zur neuen App: gilt als gesehen
     if (e.target !== root && !e.target.closest('[data-ok]')) return;
     markSeen(); buzz();
     root.classList.remove('open'); setTimeout(() => root.remove(), 300);
